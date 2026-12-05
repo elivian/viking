@@ -74,8 +74,10 @@ jobs:
         # gtk-update-icon-cache (optional: speeds up icon lookups)
         zyp install --no-recommends --force-resolution gtk3-tools || echo "No gtk3-tools package"
         python3 -m pip install --break-system-packages pefile
-        # Windows compiler and libraries, as listed in mingw64-viking.spec.in
-        zyp install --no-recommends --force-resolution mingw64-cross-gcc mingw64-cross-binutils \
+        # Windows compiler and libraries, as listed in mingw64-viking.spec.in.
+        # With recommended packages: the -devel packages only recommend
+        # the runtime packages that hold the DLLs.
+        zyp install --force-resolution mingw64-cross-gcc mingw64-cross-binutils \
           mingw64-gettext-tools mingw64-gtk3-devel mingw64-json-glib-devel \
           mingw64-libexpat-devel mingw64-libcurl-devel mingw64-libgexiv2-devel \
           mingw64-libbz2-devel mingw64-file-devel mingw64-sqlite-devel \
