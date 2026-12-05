@@ -135,9 +135,12 @@ $p = Start-Viking 'test-999' @("`"$(Join-Path $tests 'test-999.vik')`"")
 Start-Sleep -Seconds 10
 $r = Place-Window $p
 Save-Screenshot 'test-999-opened.png'
-# Layer row "Test 999" in the layers panel (offset measured on a 1000x720 window)
+# Click "Top Layer" in the layers panel, then Down arrow to "Test 999"
 [Win]::Click($r.Left + 70, $r.Top + 164)
 Start-Sleep -Seconds 1
+$shell.SendKeys('{DOWN}')
+Start-Sleep -Seconds 1
+Save-Screenshot 'test-999-layer-selected.png
 $shell.SendKeys('^+w')            # Ctrl+Shift+W: Create Waypoint tool
 Start-Sleep -Seconds 1
 [Win]::Click($r.Left + 700, $r.Top + 300)   # click on the map
