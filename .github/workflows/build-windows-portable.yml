@@ -144,6 +144,12 @@ jobs:
         make -C po
         # Keep a copy with debug info, for backtraces in the Windows test
         mkdir -p debug && cp src/viking.exe debug/viking-debug.exe
+        # And one without the clipboard fix (clipboard.c from upstream master), for comparison
+        cp src/clipboard.c /tmp/clipboard-fixed.c
+        git show c7a0af6a:src/clipboard.c > src/clipboard.c
+        make -C src -j"$(nproc)" && cp src/viking.exe debug/viking-nofix.exe
+        cp /tmp/clipboard-fixed.c src/clipboard.c && touch src/clipboard.c && make -C src -j"$(nproc)"
+        cmp -s src/viking.exe debug/viking-debug.exe && echo "rebuilt viking.exe is identical" || echo "note: rebuilt viking.exe differs (timestamps)"
         x86_64-w64-mingw32-strip -g src/viking.exe
 
     - name: Make the portable folder
@@ -164,6 +170,20 @@ jobs:
       with:
         name: ${{ steps.package.outputs.name }}
         path: dist/
+
+    - name: Debug symbols for GTK and GLib (if openSUSE has them)
+      run: |
+        zypper -n search 'mingw64-*gtk3*debug*' 'mingw64-*glib2*debug*' 'mingw64-*gtk-3*debug*' || true
+        for p in mingw64-gtk3-debuginfo mingw64-gtk3-debug mingw64-libgtk-3-0-debuginfo mingw64-glib2-debuginfo mingw64-glib2-debug mingw64-libglib-2_0-0-debuginfo; do
+          zyp install --no-recommends --force-resolution "$p" >/dev/null 2>&1 && echo "installed $p" || echo "no $p"
+        done
+        mkdir -p debug/symbols
+        find / -xdev \( -name 'libgtk-3-0.dll.debug' -o -name 'libgdk-3-0.dll.debug' -o -name 'libgobject-2.0-0.dll.debug' -o -name 'libglib-2.0-0.dll.debug' \) -exec cp -v {} debug/symbols/ \; 2>/dev/null || true
+        # Some packages keep debug info inside the DLL itself
+        for d in libgtk-3-0 libgdk-3-0 libgobject-2.0-0; do
+          x86_64-w64-mingw32-objdump -h /usr/x86_64-w64-mingw32/sys-root/mingw/bin/$d.dll | grep -E 'debug_info|gnu_debuglink' | sed "s/^/$d: /" || true
+        done
+        ls -la debug debug/symbols
 
     - uses: actions/upload-artifact@v7
       with:

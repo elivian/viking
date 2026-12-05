@@ -152,20 +152,25 @@ Save-Screenshot 'new-waypoint-dialog.png'
 $shell.SendKeys('{ESC}')
 Stop-Viking $p 'test-999'
 
-# 5. Folder menu: open it repeatedly, Viking must still be running afterwards.
-# Runs viking-debug.exe (with debug info) under gdb, so a crash gives a backtrace.
+# 5. Folder menu: open it repeatedly, then copy the layer (Ctrl+C) and open it again.
+# Runs under gdb, so a crash gives a backtrace. First viking-nofix.exe (upstream
+# clipboard.c, for comparison), then viking-debug.exe (with the fix).
+# Only a crash of the fixed version fails the test.
+function Log([string]$m) { Write-Host ("[{0,5:N1}s] {1}" -f ((Get-Date) - $script:t0).TotalSeconds, $m) }
+Get-ChildItem (Join-Path (Split-Path $exe) 'symbols') -ErrorAction SilentlyContinue | Copy-Item -Destination (Split-Path $exe)
+function Test-FolderMenu([string]$name) {
+$dbgexe = Join-Path (Split-Path $exe) "$name.exe"
+Write-Host "=== Folder menu test: $name ==="
 $gdb = 'C:\msys64\mingw64\bin\gdb.exe'
-$dbgexe = Join-Path (Split-Path $exe) 'viking-debug.exe'
-$t0 = Get-Date
-function Log([string]$m) { Write-Host ("[{0,5:N1}s] {1}" -f ((Get-Date) - $t0).TotalSeconds, $m) }
+$script:t0 = Get-Date
 if ((Test-Path $gdb) -and (Test-Path $dbgexe)) {
   $g = Start-Process -FilePath $gdb -PassThru -WorkingDirectory (Split-Path $exe) `
          -ArgumentList @('-batch', '-ex', '"set pagination off"', '-ex', 'run', '-ex', '"bt 50"', '-ex', '"info registers rip"',
-                         '-ex', '"thread apply all bt 15"', '--args', "`"$dbgexe`"", "`"$(Join-Path $tests 'test-999.vik')`"") `
-         -RedirectStandardOutput (Join-Path $Out 'gdb-stdout.txt') -RedirectStandardError (Join-Path $Out 'gdb-stderr.txt')
+                         '-ex', '"info sharedlibrary"', '--args', "`"$dbgexe`"", "`"$(Join-Path $tests 'test-999.vik')`"") `
+         -RedirectStandardOutput (Join-Path $Out "gdb-$name-stdout.txt") -RedirectStandardError (Join-Path $Out "gdb-$name-stderr.txt")
   $p = $null
-  for ($i = 0; $i -lt 40 -and -not $p; $i++) { Start-Sleep -Milliseconds 500; $p = Get-Process -Name 'viking-debug' -ErrorAction SilentlyContinue | Select-Object -First 1 }
-  Log "under gdb: viking-debug pid $($p.Id)"
+  for ($i = 0; $i -lt 40 -and -not $p; $i++) { Start-Sleep -Milliseconds 500; $p = Get-Process -Name $name -ErrorAction SilentlyContinue | Select-Object -First 1 }
+  Log "under gdb: $name pid $($p.Id)"
 } else {
   Write-Host '::warning::gdb or viking-debug.exe missing, running viking.exe without gdb'
   $g = $null
@@ -195,7 +200,7 @@ for ($round = 1; $round -le 2 -and -not $p.HasExited; $round++) {
     Start-Sleep -Seconds 1
     Log "round $round try ${i}: menu key sent, exited=$($p.HasExited)"
     Start-Sleep -Seconds 5
-    if ($i -eq 1 -and -not $p.HasExited) { Save-Screenshot "folder-menu-round$round.png" }
+    if ($i -eq 1 -and -not $p.HasExited) { Save-Screenshot "folder-menu-$name-round$round.png" }
     Log "round $round try ${i}: after 6 s, exited=$($p.HasExited)"
     $shell.SendKeys('{ESC}')
     Start-Sleep -Seconds 1
@@ -203,18 +208,21 @@ for ($round = 1; $round -le 2 -and -not $p.HasExited; $round++) {
 }
 Start-Sleep -Seconds 5
 if ($p.HasExited) {
-  Write-Host "::error::Viking stopped after opening the folder menu"
-  $failed = $true
+  Write-Host "::error::$name stopped (folder menu test)"
+  if ($name -eq 'viking-debug') { $script:failed = $true }
 } else {
   Log 'Folder menu: Viking still running.'
   Stop-Process -Id $p.Id -Force
 }
 if ($g) {
   $g.WaitForExit(60000) | Out-Null
-  Write-Host '--- gdb output:'
-  Get-Content (Join-Path $Out 'gdb-stdout.txt'), (Join-Path $Out 'gdb-stderr.txt') -ErrorAction SilentlyContinue |
-    Where-Object { $_ -notmatch '^\[(New|Thread) Thread' } | Select-Object -Last 150
+  Write-Host "--- gdb output ($name):"
+  Get-Content (Join-Path $Out "gdb-$name-stdout.txt"), (Join-Path $Out "gdb-$name-stderr.txt") -ErrorAction SilentlyContinue |
+    Where-Object { $_ -notmatch '^\[(New|Thread) Thread' } | Select-Object -Last 120
 }
+}
+Test-FolderMenu 'viking-nofix'
+Test-FolderMenu 'viking-debug'
 
 # 6. Print the screenshots into the log as base64 JPEG
 $codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
