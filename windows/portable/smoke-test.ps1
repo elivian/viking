@@ -115,8 +115,15 @@ Get-Content (Join-Path $Out 'first-run-stderr.txt') -ErrorAction SilentlyContinu
   Select-String -Pattern 'curl|download|http|ssl|certif' | Select-Object -First 30
 if ($tiles.Count -eq 0) { Write-Host '::warning::No map tiles were downloaded' }
 
+# From here on Viking must not see a first run, and files are opened
+# without options: with options, Viking 1.11 on Windows takes the option
+# words for file names (argv is replaced by g_win32_get_command_line()
+# after option parsing). Viking uses %HOME%\.viking if it exists.
+$env:HOME = Join-Path $Out 'home'
+New-Item -ItemType Directory -Force -Path (Join-Path $env:HOME '.viking') | Out-Null
+
 # 3. Waypoint symbol sample
-$p = Start-Viking 'symbols' @('-c', "`"$config`"", "`"$(Join-Path $tests 'WaypointSymbols.vik')`"")
+$p = Start-Viking 'symbols' @("`"$(Join-Path $tests 'WaypointSymbols.vik')`"")
 Start-Sleep -Seconds 12
 Place-Window $p | Out-Null
 Start-Sleep -Seconds 3
@@ -124,7 +131,7 @@ Save-Screenshot 'symbols.png'
 Stop-Viking $p 'symbols'
 
 # 4. test-999.vik: add a waypoint and look at the suggested name
-$p = Start-Viking 'test-999' @('-c', "`"$config`"", "`"$(Join-Path $tests 'test-999.vik')`"")
+$p = Start-Viking 'test-999' @("`"$(Join-Path $tests 'test-999.vik')`"")
 Start-Sleep -Seconds 10
 $r = Place-Window $p
 Save-Screenshot 'test-999-opened.png'
@@ -152,7 +159,11 @@ foreach ($png in Get-ChildItem -Path $Out -Filter *.png) {
   Write-Host $b64
   Write-Host '===END==='
 }
-Remove-Item -Recurse -Force $maps, $config -ErrorAction SilentlyContinue
+foreach ($tag in 'symbols', 'test-999') {
+  Get-Content (Join-Path $Out "$tag-stderr.txt") -ErrorAction SilentlyContinue |
+    Select-String -Pattern 'could not|error|critical' | Select-Object -First 10
+}
+Remove-Item -Recurse -Force $maps, $config, $env:HOME -ErrorAction SilentlyContinue
 
 if ($failed) { exit 1 }
 Write-Host 'Smoke test passed.'
