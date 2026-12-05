@@ -3,7 +3,8 @@
 This fork of [viking-gps/viking](https://github.com/viking-gps/viking) builds
 Viking 1.11 for Windows as a **portable folder** (no installer), with two
 changes. GitHub Actions builds it and tests it on a Windows machine on every
-push to `windows-build`. The branch starts from upstream master at `c7a0af6a`
+push to `windows-build`, except pushes that only change `.md` files (it can
+also be started by hand: "Run workflow" on the Actions page). The branch starts from upstream master at `c7a0af6a`
 (25 Nov 2026).
 
 ## Current state

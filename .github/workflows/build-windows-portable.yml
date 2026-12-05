@@ -10,6 +10,8 @@ name: Windows portable build
 on:
   push:
     branches: [ windows-build ]
+    # Notes such as CLAUDE.md don't change the build
+    paths-ignore: [ '**.md' ]
   workflow_dispatch:
 
 permissions:
