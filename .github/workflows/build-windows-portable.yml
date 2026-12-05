@@ -74,6 +74,7 @@ jobs:
         # xxd: its own package in newer openSUSE, part of vim before
         zyp install --no-recommends --force-resolution xxd || zyp install --no-recommends --force-resolution vim
         # gtk-update-icon-cache (optional: speeds up icon lookups)
+        zyp install --no-recommends --force-resolution patch
         zyp install --no-recommends --force-resolution gtk3-tools || echo "No gtk3-tools package"
         python3 -m pip install --break-system-packages pefile
         # Windows compiler and libraries, as listed in mingw64-viking.spec.in.
@@ -146,7 +147,7 @@ jobs:
         mkdir -p debug && cp src/viking.exe debug/viking-debug.exe
         # And one without the clipboard fix (clipboard.c from upstream master), for comparison
         cp src/clipboard.c /tmp/clipboard-fixed.c
-        git show c7a0af6a:src/clipboard.c > src/clipboard.c
+        patch -p1 < windows/portable/undo-clipboard-fix.patch
         make -C src -j"$(nproc)" && cp src/viking.exe debug/viking-nofix.exe
         cp /tmp/clipboard-fixed.c src/clipboard.c && touch src/clipboard.c && make -C src -j"$(nproc)"
         cmp -s src/viking.exe debug/viking-debug.exe && echo "rebuilt viking.exe is identical" || echo "note: rebuilt viking.exe differs (timestamps)"
