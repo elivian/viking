@@ -25,6 +25,31 @@ Shown on GitHub's Windows machine (Windows Server 2025), with screenshots:
 Not shown yet: a run on Windows 10, which is what the user has. Geotagging is
 not in this build (see below).
 
+## Branch `windows-build-clipboard-fix` (Dec 2026)
+
+Test branch on top of `windows-build`, for crashes on right-clicking the Tracks /
+Waypoints folder and "random" crashes. Two causes found:
+
+1. **GTK bug (the main cause).** openSUSE's `mingw64-gtk3` is 3.24.34. In
+   `queue_open_clipboard()` (`gdk/win32/gdkselection-win32.c`) a new queue entry
+   is not zeroed and `g_set_object()` then releases a garbage pointer. It runs
+   whenever Viking asks for clipboard contents (right-click on a folder menu,
+   which checks whether Paste is possible) or another program asks Viking.
+   It only crashes with something on the clipboard; the user confirmed that
+   emptying the clipboard stops the crash. Later GTK 3.24 has the fix
+   (`g_slice_new0` + `g_object_ref`). The workflow rebuilds openSUSE's GTK
+   source package with `windows/portable/gtk3-win32-clipboard-queue.patch`
+   (about 4 minutes; needs `HOME=/root` for Wine and relaxed GCC 14+ errors).
+2. **Viking bug.** `a_clipboard_type()` (`src/clipboard.c`) passed a freed
+   value to the asynchronous `gtk_clipboard_request_targets()`. Now synchronous.
+
+Test (`smoke-test.ps1` step 5): `test-tracks.vik`, text on the clipboard, mouse
+right-click on Tracks 3x + Shift+F10, then Ctrl+C on the layer and again, under
+gdb. Run 47570406167: original GTK crashed on the first right-click
+(`g_object_unref(0xbaadf00dbaadf00d)`); patched GTK, with or without the Viking
+fix, did not crash. The build also uploads `viking-debug-exe` (unstripped exes,
+GTK/GLib `.debug` files, the original `libgdk-3-0.dll`) for these tests.
+
 ## The changes and files
 
 | Commit / file | What it is |
