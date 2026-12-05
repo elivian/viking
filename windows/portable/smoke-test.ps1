@@ -165,7 +165,7 @@ $gdb = 'C:\msys64\mingw64\bin\gdb.exe'
 $script:t0 = Get-Date
 if ((Test-Path $gdb) -and (Test-Path $dbgexe)) {
   $g = Start-Process -FilePath $gdb -PassThru -WorkingDirectory (Split-Path $exe) `
-         -ArgumentList @('-batch', '-ex', '"set pagination off"', '-ex', 'run', '-ex', '"bt 50"', '-ex', '"info registers rip"',
+         -ArgumentList @('-batch', '-ex', '"set pagination off"', '-ex', 'run', '-ex', '"bt full 25"', '-ex', '"info registers rip"',
                          '-ex', '"info sharedlibrary"', '--args', "`"$dbgexe`"", "`"$(Join-Path $tests 'test-999.vik')`"") `
          -RedirectStandardOutput (Join-Path $Out "gdb-$name-stdout.txt") -RedirectStandardError (Join-Path $Out "gdb-$name-stderr.txt")
   $p = $null
@@ -218,7 +218,7 @@ if ($g) {
   $g.WaitForExit(60000) | Out-Null
   Write-Host "--- gdb output ($name):"
   Get-Content (Join-Path $Out "gdb-$name-stdout.txt"), (Join-Path $Out "gdb-$name-stderr.txt") -ErrorAction SilentlyContinue |
-    Where-Object { $_ -notmatch '^\[(New|Thread) Thread' } | Select-Object -Last 120
+    Where-Object { $_ -notmatch '^\[(New|Thread) Thread' -and $_ -notmatch '^0x[0-9a-f]+ +0x[0-9a-f]+ +Yes' } | Select-Object -First 150
 }
 }
 Test-FolderMenu 'viking-nofix'
