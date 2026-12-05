@@ -9,9 +9,9 @@
 #   3. Open Viking's waypoint-symbol sample.
 #   4. Open test-999.vik, select its layer, pick the Create Waypoint tool
 #      (Ctrl+Shift+W), click the map: the dialog should suggest "1000".
-#   5. Open the menu of the layer's first folder (Waypoints) with Shift+F10
-#      several times, before and after copying the layer: Viking must keep
-#      running (a_clipboard_type() used to write into freed memory here).
+#   5. Open test-tracks.vik and right-click its Tracks folder with the mouse
+#      (and once with Shift+F10), before and after copying the layer:
+#      Viking must keep running.
 # All screenshots are also printed into the log as base64 JPEG.
 param(
   [Parameter(Mandatory = $true)][string]$Folder,
@@ -42,6 +42,11 @@ public static class Win {
     SetCursorPos(x, y); System.Threading.Thread.Sleep(150);
     mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(80);
     mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+  }
+  public static void RightClick(int x, int y) {
+    SetCursorPos(x, y); System.Threading.Thread.Sleep(150);
+    mouse_event(0x0008, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(80);
+    mouse_event(0x0010, 0, 0, 0, UIntPtr.Zero);
   }
 }
 '@
@@ -152,7 +157,7 @@ Save-Screenshot 'new-waypoint-dialog.png'
 $shell.SendKeys('{ESC}')
 Stop-Viking $p 'test-999'
 
-# 5. Folder menu: open it repeatedly, then copy the layer (Ctrl+C) and open it again.
+# 5. Folder menu: right-click the Tracks folder repeatedly, then copy the layer (Ctrl+C) and again.
 # Runs under gdb, so a crash gives a backtrace. First viking-nofix.exe (upstream
 # clipboard.c, for comparison), then viking-debug.exe (with the fix).
 # Only a crash of the fixed version fails the test.
@@ -166,7 +171,7 @@ $script:t0 = Get-Date
 if ((Test-Path $gdb) -and (Test-Path $dbgexe)) {
   $g = Start-Process -FilePath $gdb -PassThru -WorkingDirectory (Split-Path $exe) `
          -ArgumentList @('-batch', '-ex', '"set pagination off"', '-ex', 'run', '-ex', '"bt full 25"', '-ex', '"info registers rip"',
-                         '-ex', '"info sharedlibrary"', '--args', "`"$dbgexe`"", "`"$(Join-Path $tests 'test-999.vik')`"") `
+                         '-ex', '"info sharedlibrary"', '--args', "`"$dbgexe`"", "`"$(Join-Path $tests 'test-tracks.vik')`"") `
          -RedirectStandardOutput (Join-Path $Out "gdb-$name-stdout.txt") -RedirectStandardError (Join-Path $Out "gdb-$name-stderr.txt")
   $p = $null
   for ($i = 0; $i -lt 40 -and -not $p; $i++) { Start-Sleep -Milliseconds 500; $p = Get-Process -Name $name -ErrorAction SilentlyContinue | Select-Object -First 1 }
@@ -174,7 +179,7 @@ if ((Test-Path $gdb) -and (Test-Path $dbgexe)) {
 } else {
   Write-Host '::warning::gdb or viking-debug.exe missing, running viking.exe without gdb'
   $g = $null
-  $p = Start-Viking 'folder-menu' @("`"$(Join-Path $tests 'test-999.vik')`"")
+  $p = Start-Viking 'folder-menu' @("`"$(Join-Path $tests 'test-tracks.vik')`"")
 }
 Start-Sleep -Seconds 10
 $r = Place-Window $p
@@ -184,8 +189,9 @@ $shell.SendKeys('{DOWN}')         # "Test 999"
 Start-Sleep -Milliseconds 500
 $shell.SendKeys('+{RIGHT}')       # expand the layer
 Start-Sleep -Milliseconds 500
-$shell.SendKeys('{DOWN}')         # its first folder
+$shell.SendKeys('{DOWN}')         # its first folder: Tracks
 Start-Sleep -Seconds 1
+Save-Screenshot "folder-menu-$name-selected.png"
 Log "folder selected, exited=$($p.HasExited)"
 for ($round = 1; $round -le 2 -and -not $p.HasExited; $round++) {
   if ($round -eq 2) {
@@ -195,8 +201,9 @@ for ($round = 1; $round -le 2 -and -not $p.HasExited; $round++) {
     Log "round 2: layer copied, exited=$($p.HasExited)"
     $shell.SendKeys('{DOWN}'); Start-Sleep -Seconds 1
   }
-  for ($i = 1; $i -le 3 -and -not $p.HasExited; $i++) {
-    $shell.SendKeys('+{F10}')     # open the folder's menu
+  for ($i = 1; $i -le 4 -and -not $p.HasExited; $i++) {
+    # Open the folder's menu: right mouse button on the Tracks row (3rd row), last try Shift+F10
+    if ($i -le 3) { [Win]::RightClick($r.Left + 100, $r.Top + 208) } else { $shell.SendKeys('+{F10}') }
     Start-Sleep -Seconds 1
     Log "round $round try ${i}: menu key sent, exited=$($p.HasExited)"
     Start-Sleep -Seconds 5

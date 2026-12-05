@@ -265,6 +265,7 @@ def main():
     tests = os.path.join(dest, 'test-files')
     os.makedirs(tests)
     shutil.copy2(os.path.join(src, 'windows', 'portable', 'test-999.vik'), tests)
+    shutil.copy2(os.path.join(src, 'windows', 'portable', 'test-tracks.vik'), tests)
     shutil.copy2(os.path.join(src, 'test', 'WaypointSymbols.vik'), tests)
 
     # 8. Checks

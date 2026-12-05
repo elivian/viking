@@ -1,0 +1,30 @@
+#VIKING GPS Data file http://viking.sf.net/
+FILE_VERSION=1
+
+xmpp=4.000000
+ympp=4.000000
+lat=52.090000
+lon=5.120000
+mode=mercator
+color=#cccccc
+highlightcolor=#eea500
+drawscale=t
+drawcentermark=t
+drawhighlight=t
+
+~Layer TrackWaypoint
+name=Test tracks
+tracks_visible=t
+waypoints_visible=t
+routes_visible=t
+~LayerData
+type="waypointlist"
+type="waypoint" latitude="52.090000" longitude="5.120000" name="999" symbol="bell"
+type="waypointlistend"
+type="track" name="T1"
+type="trackpoint" latitude="52.090000" longitude="5.110000" unixtime="1700000000" newsegment="yes"
+type="trackpoint" latitude="52.091000" longitude="5.115000" unixtime="1700000060"
+type="trackpoint" latitude="52.092000" longitude="5.120000" unixtime="1700000120"
+type="trackend"
+~EndLayerData
+~EndLayer

@@ -111,6 +111,41 @@ jobs:
         7z e -o/tmp/official-dlls /tmp/viking-official.exe libintl-8.dll -r
         ls -la /tmp/official-dlls
 
+    - name: Rebuild GTK 3 with the clipboard queue fix
+      # openSUSE's mingw64-gtk3 is 3.24.34. Its Windows clipboard code
+      # (queue_open_clipboard in gdk/win32/gdkselection-win32.c) releases an
+      # uninitialised pointer, which crashes Viking at random after a copy or
+      # a clipboard query. Later GTK 3.24 versions have the same fix.
+      run: |
+        zyp install --no-recommends --force-resolution rpm-build patch
+        mkdir -p /tmp/srpm && cd /tmp/srpm
+        # The source package: via zypper if the repository offers it, else from the repository's src/ folder
+        if ! zyp source-install mingw64-gtk3; then
+          BASE=https://download.opensuse.org/repositories/windows:/mingw:/win64/openSUSE_Tumbleweed/src/
+          SRPM=$(curl -fsSL --retry 3 "$BASE" | grep -o 'mingw64-gtk3-3[^"<>]*\.src\.rpm' | sort -u | tail -1)
+          echo "Source package: $SRPM"
+          curl -fsSL --retry 3 -o "$SRPM" "$BASE$SRPM"
+          rpm -ivh --nosignature "$SRPM"
+        fi
+        TOP=$(rpm --eval '%{_topdir}')
+        SPEC=$TOP/SPECS/mingw64-gtk3.spec
+        ls -la "$TOP/SPECS" "$TOP/SOURCES" | head -40
+        # Build requirements of the spec (zypper si -d may not have run)
+        grep -E '^BuildRequires:' "$SPEC" | sed 's/^BuildRequires:[[:space:]]*//' | tr ',' '\n' | sed 's/[[:space:]].*//' | grep -v '^$' | sort -u > /tmp/br.txt
+        cat /tmp/br.txt
+        zyp install --no-recommends --force-resolution $(cat /tmp/br.txt) || echo "some build requirements failed, trying anyway"
+        # Apply the patch right after the source is unpacked, and mark the release
+        cp "$GITHUB_WORKSPACE/windows/portable/gtk3-win32-clipboard-queue.patch" "$TOP/SOURCES/"
+        sed -i -E '0,/^%(auto)?setup/{/^%(auto)?setup/a patch -p1 --fuzz=0 < %{_sourcedir}/gtk3-win32-clipboard-queue.patch
+        }' "$SPEC"
+        sed -i -E 's/^(Release:[[:space:]]*.*)$/\1.vikfix/' "$SPEC"
+        grep -n -E '^Release|^%(auto)?setup|clipboard-queue' "$SPEC"
+        time rpmbuild -bb --nocheck --define "_smp_mflags -j$(nproc)" "$SPEC" > /tmp/gtk-build.log 2>&1 || { tail -80 /tmp/gtk-build.log; exit 1; }
+        grep -n 'clipboard-queue\|patching file' /tmp/gtk-build.log
+        find "$TOP/RPMS" -name '*.rpm' | tee /tmp/gtk-rpms.txt
+        rpm -Uvh --force --nodeps $(cat /tmp/gtk-rpms.txt)
+        rpm -qf /usr/x86_64-w64-mingw32/sys-root/mingw/bin/libgdk-3-0.dll
+
     - name: Show what the libraries offer (for diagnosis)
       run: |
         MINGW=/usr/x86_64-w64-mingw32/sys-root/mingw
@@ -175,7 +210,7 @@ jobs:
     - name: Debug symbols for GTK and GLib (if openSUSE has them)
       run: |
         zypper -n search 'mingw64-*gtk3*debug*' 'mingw64-*glib2*debug*' 'mingw64-*gtk-3*debug*' || true
-        for p in mingw64-gtk3-debuginfo mingw64-gtk3-debug mingw64-libgtk-3-0-debuginfo mingw64-glib2-debuginfo mingw64-glib2-debug mingw64-libglib-2_0-0-debuginfo; do
+        for p in mingw64-glib2-debug; do
           zyp install --no-recommends --force-resolution "$p" >/dev/null 2>&1 && echo "installed $p" || echo "no $p"
         done
         mkdir -p debug/symbols

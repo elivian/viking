@@ -1,0 +1,15 @@
+--- a/gdk/win32/gdkselection-win32.c	2026-12-05 21:00:29.852641938 +0000
++++ b/gdk/win32/gdkselection-win32.c	2026-12-05 21:00:29.855658871 +0000
+@@ -1954,10 +1954,10 @@
+ 	return;
+     }
+ 
+-  info = g_slice_new (GdkWin32ClipboardQueueInfo);
++  info = g_slice_new0 (GdkWin32ClipboardQueueInfo);
+ 
+   info->display = display;
+-  g_set_object (&info->requestor, requestor);
++  info->requestor = g_object_ref (requestor);
+   info->selection = GDK_SELECTION_CLIPBOARD;
+   info->target = target;
+   info->idle_time = 0;
