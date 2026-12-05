@@ -13290,17 +13290,21 @@ done:
   g_list_free ( vmls );
 }
 
-/**** lowest waypoint number calculation ***/
+/**** highest waypoint number calculation ***/
+// Default waypoint names are "001" .. "999", then continue as "1000", "1001", ...
+#define WP_NUMBER_MAX 999999999
+
 static gint highest_wp_number_name_to_number(const gchar *name) {
-  if ( strlen(name) == 3 ) {
-    int n = atoi(name);
-    if ( n < 100 && name[0] != '0' )
+  size_t len = strlen(name);
+  if ( len < 3 || len > 9 )
+    return -1;
+  for ( size_t i = 0; i < len; i++ )
+    if ( !g_ascii_isdigit(name[i]) )
       return -1;
-    if ( n < 10 && name[0] != '0' )
-      return -1;
-    return n;
-  }
-  return -1;
+  // Numbers above 999 are not zero padded, so e.g. "0123" is not an automatic name
+  if ( len > 3 && name[0] == '0' )
+    return -1;
+  return atoi(name);
 }
 
 
@@ -13322,26 +13326,26 @@ static void highest_wp_number_remove_wp(VikTrwLayer *vtl, const gchar *old_wp_na
   /* if wasn't top, do nothing. if was top, count backwards until we find one used */
   gint old_wp_num = highest_wp_number_name_to_number(old_wp_name);
   if ( vtl->highest_wp_number == old_wp_num ) {
-    gchar buf[4];
+    gchar buf[16];
     vtl->highest_wp_number--;
 
-    g_snprintf(buf,4,"%03d", vtl->highest_wp_number );
+    g_snprintf(buf,sizeof(buf),"%03d", vtl->highest_wp_number );
     /* search down until we find something that *does* exist */
 
     while ( vtl->highest_wp_number > 0 && ! vik_trw_layer_get_waypoint ( vtl, buf )) {
       vtl->highest_wp_number--;
-      g_snprintf(buf,4,"%03d", vtl->highest_wp_number );
+      g_snprintf(buf,sizeof(buf),"%03d", vtl->highest_wp_number );
     }
   }
 }
 
-/* get lowest unused number */
+/* get the next default name: the highest used number plus one */
 static gchar *highest_wp_number_get(VikTrwLayer *vtl)
 {
-  gchar buf[4];
-  if ( vtl->highest_wp_number < 0 || vtl->highest_wp_number >= 999 )
+  gchar buf[16];
+  if ( vtl->highest_wp_number < 0 || vtl->highest_wp_number >= WP_NUMBER_MAX )
     return NULL;
-  g_snprintf(buf,4,"%03d", vtl->highest_wp_number+1 );
+  g_snprintf(buf,sizeof(buf),"%03d", vtl->highest_wp_number+1 );
   return g_strdup(buf);
 }
 
