@@ -41,6 +41,8 @@ How it was built
   method as the official Windows build, by GitHub Actions in the fork
   https://github.com/elivian/viking (branch windows-build).
   Left out, as in the official build: Mapnik and GeoClue.
+  Also left out for now: geotagging photos, because it needs a newer
+  library (gexiv2 0.16) than openSUSE's Windows repository has.
 
 Licence
   Viking is free software under the GNU General Public License,

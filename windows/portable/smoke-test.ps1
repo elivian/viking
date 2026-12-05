@@ -64,5 +64,21 @@ foreach ($t in @(@{tag = 'symbols'; file = 'WaypointSymbols.vik'; wait = 25},
   Get-Content (Join-Path $Out "$($t.tag)-stderr.txt") -TotalCount 40 -ErrorAction SilentlyContinue
 }
 
+# 3. Start without a file: Viking shows OpenStreetMap and downloads tiles
+#    over HTTPS, with certificate checks on. Count the tiles it saved.
+$maps = Join-Path $Out 'map-cache'
+New-Item -ItemType Directory -Force -Path $maps | Out-Null
+$env:VIKING_MAPS = $maps
+$p = Start-Viking 'map' @()
+Start-Sleep -Seconds 30
+Save-Screenshot 'map.png'
+if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force; Start-Sleep -Seconds 2 }
+$tiles = @(Get-ChildItem -Path $maps -Recurse -File -ErrorAction SilentlyContinue)
+Write-Host "Map tiles downloaded: $($tiles.Count)"
+Write-Host "--- stderr (map), first 40 lines:"
+Get-Content (Join-Path $Out 'map-stderr.txt') -TotalCount 40 -ErrorAction SilentlyContinue
+if ($tiles.Count -eq 0) { Write-Host '::warning::No map tiles were downloaded (HTTPS problem, or no map layer at start)' }
+Remove-Item -Recurse -Force $maps -ErrorAction SilentlyContinue
+
 if ($failed) { exit 1 }
 Write-Host 'Smoke test passed.'

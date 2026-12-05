@@ -101,12 +101,15 @@ jobs:
       run: cd windows/installer/pixmaps && x86_64-w64-mingw32-windres viking_icon.rc -o viking_icon.o
 
     - name: Configure
-      # Options as in the official build, except -DCURL_NO_SSL_VERIFYPEER
-      # (which turns off HTTPS certificate checks) and with -O2.
+      # Options as in the official build, except:
+      #  - no -DCURL_NO_SSL_VERIFYPEER (it turns off HTTPS certificate checks)
+      #  - -O2 (optimise)
+      #  - --disable-geotag: Viking 1.11 needs gexiv2 0.16, openSUSE's
+      #    Windows repository only has 0.14
       run: |
         CONFIGURE="$(rpm --eval '%{_mingw64_configure}')"
         case "$CONFIGURE" in *'%{'*) echo "openSUSE's MinGW rpm macros are missing"; exit 1;; esac
-        bash -ec "$CONFIGURE --disable-mapnik --disable-geoclue --enable-windows CFLAGS='-O2 -DWINDOWS -DWIN32 -mwindows'"
+        bash -ec "$CONFIGURE --disable-mapnik --disable-geoclue --disable-geotag --enable-windows CFLAGS='-O2 -DWINDOWS -DWIN32 -mwindows'"
 
     - name: Build
       run: |
