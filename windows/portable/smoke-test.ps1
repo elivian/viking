@@ -9,6 +9,9 @@
 #   3. Open Viking's waypoint-symbol sample.
 #   4. Open test-999.vik, select its layer, pick the Create Waypoint tool
 #      (Ctrl+Shift+W), click the map: the dialog should suggest "1000".
+#   5. Open the menu of the layer's first folder (Waypoints) with Shift+F10
+#      several times, before and after copying the layer: Viking must keep
+#      running (a_clipboard_type() used to write into freed memory here).
 # All screenshots are also printed into the log as base64 JPEG.
 param(
   [Parameter(Mandatory = $true)][string]$Folder,
@@ -149,7 +152,42 @@ Save-Screenshot 'new-waypoint-dialog.png'
 $shell.SendKeys('{ESC}')
 Stop-Viking $p 'test-999'
 
-# 5. Print the screenshots into the log as base64 JPEG
+# 5. Folder menu: open it repeatedly, Viking must still be running afterwards
+$p = Start-Viking 'folder-menu' @("`"$(Join-Path $tests 'test-999.vik')`"")
+Start-Sleep -Seconds 10
+$r = Place-Window $p
+[Win]::Click($r.Left + 70, $r.Top + 164)   # "Top Layer"
+Start-Sleep -Seconds 1
+$shell.SendKeys('{DOWN}')         # "Test 999"
+Start-Sleep -Milliseconds 500
+$shell.SendKeys('+{RIGHT}')       # expand the layer
+Start-Sleep -Milliseconds 500
+$shell.SendKeys('{DOWN}')         # its first folder
+Start-Sleep -Seconds 1
+for ($round = 1; $round -le 2; $round++) {
+  if ($round -eq 2) {
+    # Put Viking data on the clipboard: copy the layer, back to the folder
+    $shell.SendKeys('{UP}'); Start-Sleep -Milliseconds 500
+    $shell.SendKeys('^c');   Start-Sleep -Seconds 1
+    $shell.SendKeys('{DOWN}'); Start-Sleep -Seconds 1
+  }
+  for ($i = 1; $i -le 3 -and -not $p.HasExited; $i++) {
+    $shell.SendKeys('+{F10}')     # open the folder's menu
+    Start-Sleep -Seconds 6
+    if ($i -eq 1) { Save-Screenshot "folder-menu-round$round.png" }
+    $shell.SendKeys('{ESC}')
+    Start-Sleep -Seconds 1
+  }
+}
+Start-Sleep -Seconds 5
+if ($p.HasExited) {
+  Write-Host "::error::Viking stopped after opening the folder menu (exit code $($p.ExitCode))"
+} else {
+  Write-Host 'Folder menu: Viking still running.'
+}
+Stop-Viking $p 'folder menu'
+
+# 6. Print the screenshots into the log as base64 JPEG
 $codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
 $params = New-Object System.Drawing.Imaging.EncoderParameters 1
 $params.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality, [long]85)
@@ -162,7 +200,7 @@ foreach ($png in Get-ChildItem -Path $Out -Filter *.png) {
   Write-Host $b64
   Write-Host '===END==='
 }
-foreach ($tag in 'symbols', 'test-999') {
+foreach ($tag in 'symbols', 'test-999', 'folder-menu') {
   Get-Content (Join-Path $Out "$tag-stderr.txt") -ErrorAction SilentlyContinue |
     Select-String -Pattern 'could not|error|critical' | Select-Object -First 10
 }

@@ -9,7 +9,7 @@ name: Windows portable build
 
 on:
   push:
-    branches: [ windows-build ]
+    branches: [ windows-build, windows-build-clipboard-fix ]
     # Notes such as CLAUDE.md don't change the build
     paths-ignore: [ '**.md' ]
   workflow_dispatch:
@@ -149,6 +149,8 @@ jobs:
       run: |
         VERSION=$(sed -n 's/^AC_INIT(\[viking\],\[\([^]]*\)\].*/\1/p' configure.ac)
         NAME="Viking-$VERSION-portable-win64"
+        # Builds from a test branch get its name, so the zips can't be mixed up
+        case "$GITHUB_REF_NAME" in windows-build) ;; *) NAME="$NAME-${GITHUB_REF_NAME#windows-build-}";; esac
         python3 windows/portable/make-portable.py \
           --mingw /usr/x86_64-w64-mingw32/sys-root/mingw \
           --source . --dest "dist/$NAME" \
