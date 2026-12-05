@@ -40,9 +40,18 @@ How it was built
   Cross-compiled on Linux with openSUSE's MinGW packages, the same
   method as the official Windows build, by GitHub Actions in the fork
   https://github.com/elivian/viking (branch windows-build).
-  Left out, as in the official build: Mapnik and GeoClue.
-  Also left out for now: geotagging photos, because it needs a newer
-  library (gexiv2 0.16) than openSUSE's Windows repository has.
+  Differences from the official build:
+  - HTTPS certificates are checked (the official build turns the
+    check off with CURL_NO_SSL_VERIFYPEER).
+  - libintl-8.dll is taken from the official Viking 1.11 installer:
+    openSUSE's current one (gettext 1.0) does not fit its GTK.
+  - Left out, as in the official build: Mapnik and GeoClue.
+  - Also left out for now: geotagging photos, because it needs a
+    newer library (gexiv2 0.16) than openSUSE's Windows repository
+    has.
+  Each build is started on a Windows machine at GitHub before it is
+  offered: it must open the test files, download map tiles and
+  suggest "1000" after "999".
 
 Licence
   Viking is free software under the GNU General Public License,
