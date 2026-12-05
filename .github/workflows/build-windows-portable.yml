@@ -28,23 +28,31 @@ jobs:
     - name: Install git
       run: |
         # openSUSE's mirrors are sometimes briefly out of step while
-        # Tumbleweed updates, so every zypper call retries a few times.
+        # Tumbleweed updates. So every zypper call retries, and between
+        # tries the main repository switches to another mirror.
         cat > /usr/local/bin/zyp <<'EOF'
         #!/bin/sh
-        for i in 1 2 3 4 5 6; do
+        MIRRORS="https://mirrors.edge.kernel.org/opensuse https://ftp.halifax.rwth-aachen.de/opensuse https://mirror.init7.net/opensuse http://download.opensuse.org"
+        for try in 1 2 3 4 5 6 7 8; do
           ok=1
           [ "$1" = refresh ] || { zypper -n --gpg-auto-import-keys refresh >/dev/null 2>&1 && ok=0; }
           zypper -n --gpg-auto-import-keys "$@"; rc=$?
           [ $rc -eq 0 ] && exit 0
           # 104: package not found. If all package lists loaded, that is final.
           [ $rc -eq 104 ] && [ $ok -eq 0 ] && exit 104
-          echo "zypper failed with $rc (try $i), retrying in 30 s"
-          sleep 30
+          m=$(echo $MIRRORS | cut -d' ' -f$(( (try - 1) % 4 + 1 )))
+          echo "zypper failed with $rc (try $try); switching to $m and retrying in 20 s"
+          sed -i "s|^baseurl=.*|baseurl=$m/tumbleweed/repo/oss/|" /etc/zypp/repos.d/repo-oss.repo || true
+          sleep 20
           zypper -n clean --metadata
         done
         exit $rc
         EOF
         chmod +x /usr/local/bin/zyp
+        # Not needed here: software-store metadata and two extra repositories
+        rm -rf /usr/lib/zypp/plugins/appdata
+        zypper -n modifyrepo --disable repo-non-oss repo-openh264 || true
+        zypper -n repos --uri
         zyp refresh
         zyp install --no-recommends --force-resolution git-core
 
