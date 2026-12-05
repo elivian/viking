@@ -465,67 +465,48 @@ gboolean a_clipboard_paste ( VikLayersPanel *vlp )
 }
 
 /**
- *
- * Detect our own data types
- */
-static void clip_determine_viking_type ( GtkClipboard *c, GtkSelectionData *sd, gpointer p )
-{
-  VikClipboardDataType *vdct = p;
-  // Default value
-  *vdct = VIK_CLIPBOARD_DATA_NONE;
-  vik_clipboard_t *vc;
-  if (gtk_selection_data_get_length(sd) == -1) {
-    g_warning ("DETERMINING TYPE: length failure");
-    return;
-  }
-
-  vc = (vik_clipboard_t *)gtk_selection_data_get_data(sd);
-
-  if ( !vc->type )
-    return;
-
-  if ( vc->type == VIK_CLIPBOARD_DATA_LAYER ) {
-    *vdct = VIK_CLIPBOARD_DATA_LAYER;
-  }
-  else if ( vc->type == VIK_CLIPBOARD_DATA_SUBLAYER ) {
-    *vdct = VIK_CLIPBOARD_DATA_SUBLAYER;
-  }
-  else {
-    g_warning ("DETERMINING TYPE: THIS SHOULD NEVER HAPPEN");
-  }
-}
-
-static void clip_determine_type ( GtkClipboard *c, GdkAtom *a, gint n, gpointer p )
-{
-  gint i;
-  for (i=0; i<n; i++) {
-    gchar *name = gdk_atom_name(a[i]);
-    // g_print("  ""%s""\n", name);
-    gboolean breaktime = FALSE;
-    if (!g_strcmp0(name, "application/viking")) {
-      gtk_clipboard_request_contents ( c, gdk_atom_intern("application/viking", TRUE), clip_determine_viking_type, p );
-      breaktime = TRUE;
-    }
-
-    g_free ( name );
-
-    if ( breaktime )
-      break;
-  }
-}
-
-/**
  * a_clipboard_type:
  *
  * Return the type of data held in the clipboard if any
+ *
+ * NB This must be synchronous: the caller needs the answer immediately (to set up a menu).
+ * Previously this used the asynchronous gtk_clipboard_request_targets() with a heap value
+ *  that was freed straight away, so the callbacks could write into freed memory
+ *  when they were run later (typically on Windows), corrupting the heap.
  */
 VikClipboardDataType a_clipboard_type ( )
 {
+  VikClipboardDataType answer = VIK_CLIPBOARD_DATA_NONE;
   GtkClipboard *c = gtk_clipboard_get ( GDK_SELECTION_CLIPBOARD );
-  VikClipboardDataType *vcdt = g_malloc ( sizeof (VikClipboardDataType) );
+  GdkAtom viking_atom = gdk_atom_intern ( "application/viking", FALSE );
 
-  gtk_clipboard_request_targets ( c, clip_determine_type, vcdt );
-  gint answer = *vcdt;
-  g_free ( vcdt );
+  GdkAtom *targets = NULL;
+  gint n_targets = 0;
+  if ( !gtk_clipboard_wait_for_targets ( c, &targets, &n_targets ) )
+    return answer;
+
+  gboolean has_viking = FALSE;
+  for ( gint i = 0; i < n_targets; i++ ) {
+    if ( targets[i] == viking_atom ) {
+      has_viking = TRUE;
+      break;
+    }
+  }
+  g_free ( targets );
+
+  if ( !has_viking )
+    return answer;
+
+  GtkSelectionData *sd = gtk_clipboard_wait_for_contents ( c, viking_atom );
+  if ( !sd )
+    return answer;
+
+  if ( gtk_selection_data_get_length(sd) >= (gint)sizeof(vik_clipboard_t) ) {
+    const vik_clipboard_t *vc = (const vik_clipboard_t *)gtk_selection_data_get_data ( sd );
+    if ( vc->type == VIK_CLIPBOARD_DATA_LAYER || vc->type == VIK_CLIPBOARD_DATA_SUBLAYER )
+      answer = vc->type;
+  }
+  gtk_selection_data_free ( sd );
+
   return answer;
 }
