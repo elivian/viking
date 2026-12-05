@@ -40,8 +40,11 @@ jobs:
         # Tools that run on Linux during the build
         zypper -n install --no-recommends autoconf automake libtool make gcc \
           gettext-tools gtk-doc yelp-tools intltool libxslt-tools \
-          glib2-devel glib2-tools pkgconf-pkg-config /usr/bin/xxd \
-          /usr/bin/gtk-update-icon-cache python3 python3-pip findutils
+          glib2-devel glib2-tools pkgconf-pkg-config python3 python3-pip findutils
+        # xxd: its own package in newer openSUSE, part of vim before
+        zypper -n install --no-recommends xxd || zypper -n install --no-recommends vim
+        # gtk-update-icon-cache (optional: speeds up icon lookups)
+        zypper -n install --no-recommends gtk3-tools || echo "No gtk3-tools package"
         python3 -m pip install --break-system-packages pefile
         # Windows compiler and libraries, as listed in mingw64-viking.spec.in
         zypper -n install --no-recommends mingw64-cross-gcc mingw64-cross-binutils \
