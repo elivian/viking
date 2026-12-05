@@ -159,6 +159,8 @@ def main():
     ap.add_argument('--dest', required=True, help='Portable folder to create')
     ap.add_argument('--install-cmd', help='Command to install a missing DLL package, '
                     'e.g. "zypper -n install"; the capability mingw64(<dll>) is appended')
+    ap.add_argument('--warn-only', action='store_true',
+                    help='Report missing functions as a warning instead of an error')
     args = ap.parse_args()
     global INSTALL_CMD
     if args.install_cmd:
@@ -267,11 +269,13 @@ def main():
     total = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(dest) for f in fs)
     print('Total size: %.1f MB' % (total / 1e6))
     if problems:
-        print('ERROR: functions missing between bundled files:')
+        print('%s: functions missing between bundled files:' % ('WARNING' if args.warn_only else 'ERROR'))
         for p in problems:
             print('  ' + p)
-        sys.exit(1)
-    print('Symbol check: every import between bundled files resolves.')
+        if not args.warn_only:
+            sys.exit(1)
+    else:
+        print('Symbol check: every import between bundled files resolves.')
 
 
 if __name__ == '__main__':
