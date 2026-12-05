@@ -142,6 +142,8 @@ jobs:
       run: |
         make -C src -j"$(nproc)"
         make -C po
+        # Keep a copy with debug info, for backtraces in the Windows test
+        mkdir -p debug && cp src/viking.exe debug/viking-debug.exe
         x86_64-w64-mingw32-strip -g src/viking.exe
 
     - name: Make the portable folder
@@ -162,6 +164,11 @@ jobs:
       with:
         name: ${{ steps.package.outputs.name }}
         path: dist/
+
+    - uses: actions/upload-artifact@v7
+      with:
+        name: viking-debug-exe
+        path: debug/
 
     - uses: actions/upload-artifact@v7
       if: failure()
@@ -186,6 +193,15 @@ jobs:
       with:
         name: ${{ needs.build.outputs.name }}
         path: portable
+
+    - uses: actions/download-artifact@v7
+      with:
+        name: viking-debug-exe
+        path: portable/${{ needs.build.outputs.name }}
+
+    - name: Install gdb (MSYS2)
+      shell: pwsh
+      run: C:\msys64\usr\bin\bash.exe -lc 'pacman -S --noconfirm --needed mingw-w64-x86_64-gdb' ; Test-Path C:\msys64\mingw64\bin\gdb.exe
 
     - name: Start Viking and take screenshots
       shell: pwsh

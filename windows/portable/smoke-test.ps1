@@ -152,8 +152,25 @@ Save-Screenshot 'new-waypoint-dialog.png'
 $shell.SendKeys('{ESC}')
 Stop-Viking $p 'test-999'
 
-# 5. Folder menu: open it repeatedly, Viking must still be running afterwards
-$p = Start-Viking 'folder-menu' @("`"$(Join-Path $tests 'test-999.vik')`"")
+# 5. Folder menu: open it repeatedly, Viking must still be running afterwards.
+# Runs viking-debug.exe (with debug info) under gdb, so a crash gives a backtrace.
+$gdb = 'C:\msys64\mingw64\bin\gdb.exe'
+$dbgexe = Join-Path (Split-Path $exe) 'viking-debug.exe'
+$t0 = Get-Date
+function Log([string]$m) { Write-Host ("[{0,5:N1}s] {1}" -f ((Get-Date) - $t0).TotalSeconds, $m) }
+if ((Test-Path $gdb) -and (Test-Path $dbgexe)) {
+  $g = Start-Process -FilePath $gdb -PassThru -WorkingDirectory (Split-Path $exe) `
+         -ArgumentList @('-batch', '-ex', '"set pagination off"', '-ex', 'run', '-ex', '"bt 50"', '-ex', '"info registers rip"',
+                         '-ex', '"thread apply all bt 15"', '--args', "`"$dbgexe`"", "`"$(Join-Path $tests 'test-999.vik')`"") `
+         -RedirectStandardOutput (Join-Path $Out 'gdb-stdout.txt') -RedirectStandardError (Join-Path $Out 'gdb-stderr.txt')
+  $p = $null
+  for ($i = 0; $i -lt 40 -and -not $p; $i++) { Start-Sleep -Milliseconds 500; $p = Get-Process -Name 'viking-debug' -ErrorAction SilentlyContinue | Select-Object -First 1 }
+  Log "under gdb: viking-debug pid $($p.Id)"
+} else {
+  Write-Host '::warning::gdb or viking-debug.exe missing, running viking.exe without gdb'
+  $g = $null
+  $p = Start-Viking 'folder-menu' @("`"$(Join-Path $tests 'test-999.vik')`"")
+}
 Start-Sleep -Seconds 10
 $r = Place-Window $p
 [Win]::Click($r.Left + 70, $r.Top + 164)   # "Top Layer"
@@ -164,28 +181,40 @@ $shell.SendKeys('+{RIGHT}')       # expand the layer
 Start-Sleep -Milliseconds 500
 $shell.SendKeys('{DOWN}')         # its first folder
 Start-Sleep -Seconds 1
-for ($round = 1; $round -le 2; $round++) {
+Log "folder selected, exited=$($p.HasExited)"
+for ($round = 1; $round -le 2 -and -not $p.HasExited; $round++) {
   if ($round -eq 2) {
     # Put Viking data on the clipboard: copy the layer, back to the folder
     $shell.SendKeys('{UP}'); Start-Sleep -Milliseconds 500
-    $shell.SendKeys('^c');   Start-Sleep -Seconds 1
+    $shell.SendKeys('^c');   Start-Sleep -Seconds 2
+    Log "round 2: layer copied, exited=$($p.HasExited)"
     $shell.SendKeys('{DOWN}'); Start-Sleep -Seconds 1
   }
   for ($i = 1; $i -le 3 -and -not $p.HasExited; $i++) {
     $shell.SendKeys('+{F10}')     # open the folder's menu
-    Start-Sleep -Seconds 6
-    if ($i -eq 1) { Save-Screenshot "folder-menu-round$round.png" }
+    Start-Sleep -Seconds 1
+    Log "round $round try ${i}: menu key sent, exited=$($p.HasExited)"
+    Start-Sleep -Seconds 5
+    if ($i -eq 1 -and -not $p.HasExited) { Save-Screenshot "folder-menu-round$round.png" }
+    Log "round $round try ${i}: after 6 s, exited=$($p.HasExited)"
     $shell.SendKeys('{ESC}')
     Start-Sleep -Seconds 1
   }
 }
 Start-Sleep -Seconds 5
 if ($p.HasExited) {
-  Write-Host "::error::Viking stopped after opening the folder menu (exit code $($p.ExitCode))"
+  Write-Host "::error::Viking stopped after opening the folder menu"
+  $failed = $true
 } else {
-  Write-Host 'Folder menu: Viking still running.'
+  Log 'Folder menu: Viking still running.'
+  Stop-Process -Id $p.Id -Force
 }
-Stop-Viking $p 'folder menu'
+if ($g) {
+  $g.WaitForExit(60000) | Out-Null
+  Write-Host '--- gdb output:'
+  Get-Content (Join-Path $Out 'gdb-stdout.txt'), (Join-Path $Out 'gdb-stderr.txt') -ErrorAction SilentlyContinue |
+    Where-Object { $_ -notmatch '^\[(New|Thread) Thread' } | Select-Object -Last 150
+}
 
 # 6. Print the screenshots into the log as base64 JPEG
 $codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
