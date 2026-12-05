@@ -118,6 +118,9 @@ jobs:
       # a clipboard query. Later GTK 3.24 versions have the same fix.
       run: |
         zyp install --no-recommends --force-resolution rpm-build patch
+        # Keep openSUSE's original libgdk-3-0.dll, for a before/after test on Windows
+        mkdir -p "$GITHUB_WORKSPACE/debug/orig-gtk"
+        cp /usr/x86_64-w64-mingw32/sys-root/mingw/bin/libgdk-3-0.dll "$GITHUB_WORKSPACE/debug/orig-gtk/"
         mkdir -p /tmp/srpm && cd /tmp/srpm
         # The source package: via zypper if the repository offers it, else from the repository's src/ folder
         if ! zyp source-install mingw64-gtk3; then
@@ -142,7 +145,10 @@ jobs:
         grep -n -E '^Release|^%(auto)?setup|clipboard-queue' "$SPEC"
         # GTK's build runs test programs with Wine, which refuses a HOME owned by another user
         export HOME=/root WINEPREFIX=/root/.wine-gtk
-        time rpmbuild -bb --nocheck --define "_smp_mflags -j$(nproc)" "$SPEC" > /tmp/gtk-build.log 2>&1 || { tail -80 /tmp/gtk-build.log; exit 1; }
+        # GTK 3.24.34 (2022) predates GCC 14+, which turned some old warnings into errors
+        CF="$(rpm --eval '%{_mingw64_cflags}') -std=gnu17 -Wno-error=incompatible-pointer-types -Wno-error=int-conversion -Wno-error=implicit-function-declaration -Wno-error=return-mismatch"
+        echo "GTK CFLAGS: $CF"
+        time rpmbuild -bb --nocheck --define "_smp_mflags -j$(nproc)" --define "_mingw64_cflags $CF" "$SPEC" > /tmp/gtk-build.log 2>&1 || { tail -80 /tmp/gtk-build.log; exit 1; }
         grep -n 'clipboard-queue\|patching file' /tmp/gtk-build.log
         find "$TOP/RPMS" -name '*.rpm' | tee /tmp/gtk-rpms.txt
         rpm -Uvh --force --nodeps $(cat /tmp/gtk-rpms.txt)
@@ -182,6 +188,7 @@ jobs:
         make -C po
         # Keep a copy with debug info, for backtraces in the Windows test
         mkdir -p debug && cp src/viking.exe debug/viking-debug.exe
+        cp debug/viking-debug.exe debug/viking-origgtk.exe
         # And one without the clipboard fix (clipboard.c from upstream master), for comparison
         cp src/clipboard.c /tmp/clipboard-fixed.c
         patch -p1 < windows/portable/undo-clipboard-fix.patch

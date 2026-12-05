@@ -192,6 +192,9 @@ Start-Sleep -Milliseconds 500
 $shell.SendKeys('{DOWN}')         # its first folder: Tracks
 Start-Sleep -Seconds 1
 Save-Screenshot "folder-menu-$name-selected.png"
+# Something from another program on the clipboard, as on a normal PC
+Set-Clipboard -Value "text from another program"
+Start-Sleep -Milliseconds 500
 Log "folder selected, exited=$($p.HasExited)"
 for ($round = 1; $round -le 2 -and -not $p.HasExited; $round++) {
   if ($round -eq 2) {
@@ -228,6 +231,18 @@ if ($g) {
     Where-Object { $_ -notmatch '^\[(New|Thread) Thread' -and $_ -notmatch '^0x[0-9a-f]+ +0x[0-9a-f]+ +Yes' } | Select-Object -First 150
 }
 }
+# viking-origgtk: the fixed Viking with openSUSE's original (unpatched) libgdk-3-0.dll,
+# in a copy of the folder, to show what the GTK patch changes
+$origDll = Join-Path (Split-Path $exe) 'orig-gtk\libgdk-3-0.dll'
+if (Test-Path $origDll) {
+  $mainExe = $exe
+  $origDir = (Split-Path $exe) + '-origgtk'
+  Copy-Item -Recurse -Force (Split-Path $exe) $origDir
+  Copy-Item -Force $origDll (Join-Path $origDir 'libgdk-3-0.dll')
+  $exe = Join-Path $origDir 'viking.exe'
+  Test-FolderMenu 'viking-origgtk'
+  $exe = $mainExe
+} else { Write-Host '::warning::original libgdk-3-0.dll not found, skipping the before/after test' }
 Test-FolderMenu 'viking-nofix'
 Test-FolderMenu 'viking-debug'
 
