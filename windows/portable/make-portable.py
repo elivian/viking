@@ -79,12 +79,18 @@ def exports_of(path):
     return names
 
 
+EXTRA_DLL_DIR = None  # DLLs here are used instead of those in the MinGW folder
+
+
 def find_in(folder, name):
     """Case-insensitive lookup, as on Windows."""
     lower = name.lower()
-    for f in os.listdir(folder):
-        if f.lower() == lower:
-            return os.path.join(folder, f)
+    for d in ([EXTRA_DLL_DIR] if EXTRA_DLL_DIR else []) + [folder]:
+        for f in os.listdir(d):
+            if f.lower() == lower:
+                if d == EXTRA_DLL_DIR:
+                    print('note: using %s from %s' % (f, d))
+                return os.path.join(d, f)
     return None
 
 
@@ -159,10 +165,12 @@ def main():
     ap.add_argument('--dest', required=True, help='Portable folder to create')
     ap.add_argument('--install-cmd', help='Command to install a missing DLL package, '
                     'e.g. "zypper -n install"; the capability mingw64(<dll>) is appended')
+    ap.add_argument('--extra-dlls', help='Folder with DLLs to use instead of the MinGW ones')
     ap.add_argument('--warn-only', action='store_true',
                     help='Report missing functions as a warning instead of an error')
     args = ap.parse_args()
-    global INSTALL_CMD
+    global INSTALL_CMD, EXTRA_DLL_DIR
+    EXTRA_DLL_DIR = args.extra_dlls
     if args.install_cmd:
         INSTALL_CMD = args.install_cmd.split()
 

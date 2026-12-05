@@ -88,6 +88,26 @@ jobs:
         zyp install --no-recommends --force-resolution adwaita-icon-theme
         zyp install --no-recommends --force-resolution adwaita-icon-theme-legacy || echo "No adwaita-icon-theme-legacy package"
 
+    - name: Fix two library mix-ups in openSUSE's Windows repository
+      run: |
+        # 1. Two packages are called mingw64-libjpeg8. zypper prefers the old
+        #    one (8.0.4), but libtiff needs the libjpeg-turbo one (8.0.2),
+        #    which has the 12-bit functions (jpeg12_*). See the note in
+        #    windows/installer-mingw.sh and openSUSE bug 1255828.
+        zyp install --force-resolution --oldpackage 'mingw64-libjpeg8<8.0.3'
+        rpm -q mingw64-libjpeg8
+        # 2. libintl from gettext 1.0 no longer exports DllMain, but GTK and
+        #    cairo were built against an older libintl and import it. Use the
+        #    libintl-8.dll from the official Viking 1.11 installer instead.
+        zyp install --no-recommends --force-resolution curl 7zip || zyp install --no-recommends --force-resolution curl p7zip-full
+        curl -fsSL --retry 3 -o /tmp/viking-official.exe \
+          https://sourceforge.net/projects/viking/files/viking-win64-1.11.0.0.exe/download
+        sha256sum /tmp/viking-official.exe
+        mkdir -p /tmp/official-dlls
+        7z l /tmp/viking-official.exe | grep -iE '\.dll' | head -80
+        7z e -o/tmp/official-dlls /tmp/viking-official.exe libintl-8.dll -r
+        ls -la /tmp/official-dlls
+
     - name: Show what the libraries offer (for diagnosis)
       run: |
         MINGW=/usr/x86_64-w64-mingw32/sys-root/mingw
@@ -130,7 +150,8 @@ jobs:
         python3 windows/portable/make-portable.py \
           --mingw /usr/x86_64-w64-mingw32/sys-root/mingw \
           --source . --dest "dist/$NAME" \
-          --install-cmd "zyp install --force-resolution" --warn-only
+          --install-cmd "zyp install --force-resolution" \
+          --extra-dlls /tmp/official-dlls
         echo "name=$NAME" >> "$GITHUB_OUTPUT"
 
     - uses: actions/upload-artifact@v7
