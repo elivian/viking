@@ -1,17 +1,49 @@
 # License: CC0
-# Quick test of the portable folder on a real Windows machine:
+# Test of the portable folder on a real Windows machine, done the way a
+# user would, with screenshots:
 #   1. viking.exe --version must finish with exit code 0. A missing or
 #      mismatched DLL makes Windows stop the program before it runs.
-#   2. Viking is started with each test file, kept open for a while,
-#      and a screenshot is taken. It must still be running.
+#   2. First start with a fresh settings folder: answer "Yes" to the
+#      internet-features question, then count downloaded map tiles
+#      (this tests HTTPS with certificate checks on).
+#   3. Open Viking's waypoint-symbol sample.
+#   4. Open test-999.vik, select its layer, pick the Create Waypoint tool
+#      (Ctrl+Shift+W), click the map: the dialog should suggest "1000".
+# All screenshots are also printed into the log as base64 JPEG.
 param(
   [Parameter(Mandatory = $true)][string]$Folder,
   [Parameter(Mandatory = $true)][string]$Out
 )
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
+$Out = (Resolve-Path $Out).Path
 $exe = Join-Path (Resolve-Path $Folder) 'viking.exe'
+$tests = Join-Path (Split-Path $exe) 'test-files'
+$config = Join-Path $Out 'viking-config'
+$maps = Join-Path $Out 'map-cache'
+New-Item -ItemType Directory -Force -Path $maps | Out-Null
+$env:VIKING_MAPS = $maps
+
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class Win {
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int ht, bool repaint);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, UIntPtr e);
+  public static void Click(int x, int y) {
+    SetCursorPos(x, y); System.Threading.Thread.Sleep(150);
+    mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(80);
+    mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+  }
+}
+'@
+$shell = New-Object -ComObject WScript.Shell
+$failed = $false
 
 function Save-Screenshot([string]$name) {
   $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
@@ -20,7 +52,7 @@ function Save-Screenshot([string]$name) {
   $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
   $bmp.Save((Join-Path $Out $name), [System.Drawing.Imaging.ImageFormat]::Png)
   $g.Dispose(); $bmp.Dispose()
-  Write-Host "Screenshot: $name ($($b.Width)x$($b.Height))"
+  Write-Host "Screenshot: $name"
 }
 
 function Start-Viking([string]$tag, [string[]]$arguments) {
@@ -32,57 +64,82 @@ function Start-Viking([string]$tag, [string[]]$arguments) {
   return $p
 }
 
-$failed = $false
+# Bring Viking's main window to the front at a fixed place and size,
+# so clicks can use fixed offsets. Returns the window rectangle.
+function Place-Window($p) {
+  for ($i = 0; $i -lt 20 -and $p.MainWindowHandle -eq 0; $i++) { Start-Sleep -Milliseconds 500; $p.Refresh() }
+  $h = $p.MainWindowHandle
+  [Win]::MoveWindow($h, 0, 0, 1000, 720, $true) | Out-Null
+  [Win]::SetForegroundWindow($h) | Out-Null
+  Start-Sleep -Seconds 1
+  $r = New-Object Win+RECT
+  [Win]::GetWindowRect($h, [ref]$r) | Out-Null
+  return $r
+}
+
+function Stop-Viking($p, [string]$tag) {
+  if ($p.HasExited) {
+    Write-Host "::error::Viking stopped early ($tag, exit code $($p.ExitCode))"
+    $script:failed = $true
+  } else {
+    Stop-Process -Id $p.Id -Force
+    Start-Sleep -Seconds 2
+  }
+}
 
 # 1. --version
 $p = Start-Viking 'version' @('--version')
 if (-not $p.WaitForExit(60000)) {
   Save-Screenshot 'version-hang.png'
   Stop-Process -Id $p.Id -Force
-  throw 'viking.exe --version did not finish within 60 s (a missing DLL usually shows an error box; see version-hang.png)'
+  throw 'viking.exe --version did not finish within 60 s (a missing DLL usually shows an error box)'
 }
 Write-Host "--version exit code: $($p.ExitCode)"
-Get-Content (Join-Path $Out 'version-stdout.txt'), (Join-Path $Out 'version-stderr.txt') -ErrorAction SilentlyContinue
+Get-Content (Join-Path $Out 'version-stdout.txt') -ErrorAction SilentlyContinue
 if ($p.ExitCode -ne 0) { Write-Host "::error::viking.exe --version failed with exit code $($p.ExitCode)"; $failed = $true }
 
-# 2. Start with each test file and take a screenshot
-foreach ($t in @(@{tag = 'symbols'; file = 'WaypointSymbols.vik'; wait = 25},
-                 @{tag = 'test-999'; file = 'test-999.vik'; wait = 15})) {
-  $vik = Join-Path (Split-Path $exe) (Join-Path 'test-files' $t.file)
-  $p = Start-Viking $t.tag @("`"$vik`"")
-  Start-Sleep -Seconds $t.wait
-  Save-Screenshot "$($t.tag).png"
-  if ($p.HasExited) {
-    Write-Host "::error::Viking stopped early with $($t.file) (exit code $($p.ExitCode))"
-    $failed = $true
-  } else {
-    Write-Host "Viking is running with $($t.file)"
-    Stop-Process -Id $p.Id -Force
-    Start-Sleep -Seconds 2
-  }
-  Write-Host "--- stderr ($($t.tag)), first 40 lines:"
-  Get-Content (Join-Path $Out "$($t.tag)-stderr.txt") -TotalCount 40 -ErrorAction SilentlyContinue
-}
-
-# 3. Start without a file: Viking shows OpenStreetMap and downloads tiles
-#    over HTTPS, with certificate checks on. Count the tiles it saved.
-$maps = Join-Path $Out 'map-cache'
-New-Item -ItemType Directory -Force -Path $maps | Out-Null
-$env:VIKING_MAPS = $maps
-$p = Start-Viking 'map' @('--debug')
+# 2. First start: answer Yes, then let it download map tiles
+$p = Start-Viking 'first-run' @('-c', "`"$config`"", '--debug')
+Start-Sleep -Seconds 8
+Save-Screenshot 'first-run-question.png'
+$shell.AppActivate($p.Id) | Out-Null
+Start-Sleep -Milliseconds 500
+$shell.SendKeys('{ENTER}')
 Start-Sleep -Seconds 30
 Save-Screenshot 'map.png'
-if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force; Start-Sleep -Seconds 2 }
+Stop-Viking $p 'first run'
 $tiles = @(Get-ChildItem -Path $maps -Recurse -File -ErrorAction SilentlyContinue)
 Write-Host "Map tiles downloaded: $($tiles.Count)"
-Write-Host "--- stderr (map), lines about downloads:"
-Get-Content (Join-Path $Out 'map-stderr.txt') -ErrorAction SilentlyContinue |
-  Select-String -Pattern 'curl|download|http|ssl|certif|map' | Select-Object -First 40
-if ($tiles.Count -eq 0) { Write-Host '::warning::No map tiles were downloaded (HTTPS problem, or no map layer at start)' }
-Remove-Item -Recurse -Force $maps -ErrorAction SilentlyContinue
+Write-Host '--- lines about downloads (first-run stderr):'
+Get-Content (Join-Path $Out 'first-run-stderr.txt') -ErrorAction SilentlyContinue |
+  Select-String -Pattern 'curl|download|http|ssl|certif' | Select-Object -First 30
+if ($tiles.Count -eq 0) { Write-Host '::warning::No map tiles were downloaded' }
 
-# 4. Print the screenshots into the log as base64 JPEG, so they can be
-#    read from the job log as well as from the artifact.
+# 3. Waypoint symbol sample
+$p = Start-Viking 'symbols' @('-c', "`"$config`"", "`"$(Join-Path $tests 'WaypointSymbols.vik')`"")
+Start-Sleep -Seconds 12
+Place-Window $p | Out-Null
+Start-Sleep -Seconds 3
+Save-Screenshot 'symbols.png'
+Stop-Viking $p 'symbols'
+
+# 4. test-999.vik: add a waypoint and look at the suggested name
+$p = Start-Viking 'test-999' @('-c', "`"$config`"", "`"$(Join-Path $tests 'test-999.vik')`"")
+Start-Sleep -Seconds 10
+$r = Place-Window $p
+Save-Screenshot 'test-999-opened.png'
+# Layer row "Test 999" in the layers panel (offset measured on a 1000x720 window)
+[Win]::Click($r.Left + 70, $r.Top + 164)
+Start-Sleep -Seconds 1
+$shell.SendKeys('^+w')            # Ctrl+Shift+W: Create Waypoint tool
+Start-Sleep -Seconds 1
+[Win]::Click($r.Left + 700, $r.Top + 300)   # click on the map
+Start-Sleep -Seconds 4
+Save-Screenshot 'new-waypoint-dialog.png'
+$shell.SendKeys('{ESC}')
+Stop-Viking $p 'test-999'
+
+# 5. Print the screenshots into the log as base64 JPEG
 $codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
 $params = New-Object System.Drawing.Imaging.EncoderParameters 1
 $params.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality, [long]85)
@@ -93,8 +150,9 @@ foreach ($png in Get-ChildItem -Path $Out -Filter *.png) {
   $b64 = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($jpg), 'InsertLineBreaks')
   Write-Host "===BEGIN $([System.IO.Path]::GetFileName($jpg))==="
   Write-Host $b64
-  Write-Host "===END==="
+  Write-Host '===END==='
 }
+Remove-Item -Recurse -Force $maps, $config -ErrorAction SilentlyContinue
 
 if ($failed) { exit 1 }
 Write-Host 'Smoke test passed.'
