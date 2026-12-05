@@ -140,7 +140,7 @@ Save-Screenshot 'test-999-opened.png'
 Start-Sleep -Seconds 1
 $shell.SendKeys('{DOWN}')
 Start-Sleep -Seconds 1
-Save-Screenshot 'test-999-layer-selected.png
+Save-Screenshot 'test-999-layer-selected.png'
 $shell.SendKeys('^+w')            # Ctrl+Shift+W: Create Waypoint tool
 Start-Sleep -Seconds 1
 [Win]::Click($r.Left + 700, $r.Top + 300)   # click on the map
