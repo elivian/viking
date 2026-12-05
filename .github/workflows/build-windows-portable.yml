@@ -1,0 +1,133 @@
+# Builds a portable Windows version of Viking (a folder, no installer).
+#
+# Method: the same cross-compile as the official Windows build
+# (mingw64-viking.spec.in): openSUSE Linux with openSUSE's MinGW packages.
+# The folder layout follows windows/installer-mingw.sh.
+# A second job starts the result on a real Windows machine and takes
+# screenshots.
+name: Windows portable build
+
+on:
+  push:
+    branches: [ windows-build ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Cross-compile on openSUSE
+    runs-on: ubuntu-24.04
+    container: opensuse/tumbleweed
+    timeout-minutes: 60
+    outputs:
+      name: ${{ steps.package.outputs.name }}
+
+    steps:
+    - name: Install git
+      run: zypper -n install --no-recommends git-core tar gzip
+
+    - uses: actions/checkout@v7
+
+    - name: Add openSUSE's Windows (MinGW 64-bit) package repository
+      run: |
+        zypper -n addrepo -f https://download.opensuse.org/repositories/windows:/mingw:/win64/openSUSE_Tumbleweed/ windows-mingw-win64
+        zypper -n --gpg-auto-import-keys refresh
+
+    - name: Install build requirements
+      run: |
+        # Tools that run on Linux during the build
+        zypper -n install --no-recommends autoconf automake libtool make gcc \
+          gettext-tools gtk-doc yelp-tools intltool libxslt-tools \
+          glib2-devel glib2-tools pkgconf-pkg-config /usr/bin/xxd \
+          /usr/bin/gtk-update-icon-cache python3 python3-pip findutils
+        python3 -m pip install --break-system-packages pefile
+        # Windows compiler and libraries, as listed in mingw64-viking.spec.in
+        zypper -n install --no-recommends mingw64-cross-gcc mingw64-cross-binutils \
+          mingw64-gettext-tools mingw64-gtk3-devel mingw64-json-glib-devel \
+          mingw64-libexpat-devel mingw64-libcurl-devel mingw64-libgexiv2-devel \
+          mingw64-libbz2-devel mingw64-file-devel mingw64-sqlite-devel \
+          mingw64-libzip-devel mingw64-libgps-devel mingw64-liboauth-devel \
+          mingw64-libnova-devel mingw64-xz-devel
+        # Icon theme for GTK. AdwaitaLegacy holds the full-colour icons that
+        # GTK 3 toolbars use; newer Adwaita versions dropped them.
+        zypper -n install --no-recommends adwaita-icon-theme
+        zypper -n install --no-recommends adwaita-icon-theme-legacy || echo "No adwaita-icon-theme-legacy package"
+
+    - name: Show what the libraries offer (for diagnosis)
+      run: |
+        MINGW=/usr/x86_64-w64-mingw32/sys-root/mingw
+        echo "libcurl TLS backends: $(sh $MINGW/bin/curl-config --ssl-backends 2>/dev/null || echo unknown)"
+        ls $MINGW/lib/gdk-pixbuf-2.0/*/ 2>/dev/null || echo "No separate gdk-pixbuf loaders"
+        ls /usr/share/icons
+        rpm -q mingw64-gtk3 mingw64-glib2 mingw64-libcurl4 mingw64-libtiff6 mingw64-libjpeg8 2>&1 || true
+
+    - name: Generate the build system
+      run: NOCONFIGURE=1 ./autogen.sh
+
+    - name: Build the program icon
+      run: cd windows/installer/pixmaps && x86_64-w64-mingw32-windres viking_icon.rc -o viking_icon.o
+
+    - name: Configure
+      # Options as in the official build, except -DCURL_NO_SSL_VERIFYPEER
+      # (which turns off HTTPS certificate checks) and with -O2.
+      run: |
+        CONFIGURE="$(rpm --eval '%{_mingw64_configure}')"
+        case "$CONFIGURE" in *'%{'*) echo "openSUSE's MinGW rpm macros are missing"; exit 1;; esac
+        bash -ec "$CONFIGURE --disable-mapnik --disable-geoclue --enable-windows CFLAGS='-O2 -DWINDOWS -DWIN32 -mwindows'"
+
+    - name: Build
+      run: |
+        make -C src -j"$(nproc)"
+        make -C po
+        x86_64-w64-mingw32-strip -g src/viking.exe
+
+    - name: Make the portable folder
+      id: package
+      run: |
+        VERSION=$(sed -n 's/^AC_INIT(\[viking\],\[\([^]]*\)\].*/\1/p' configure.ac)
+        NAME="Viking-$VERSION-portable-win64"
+        python3 windows/portable/make-portable.py \
+          --mingw /usr/x86_64-w64-mingw32/sys-root/mingw \
+          --source . --dest "dist/$NAME"
+        echo "name=$NAME" >> "$GITHUB_OUTPUT"
+
+    - uses: actions/upload-artifact@v7
+      with:
+        name: ${{ steps.package.outputs.name }}
+        path: dist/
+
+    - uses: actions/upload-artifact@v7
+      if: failure()
+      with:
+        name: build-logs
+        path: |
+          config.log
+          src/*.log
+        if-no-files-found: ignore
+
+  smoke-test:
+    name: Start it on Windows
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        sparse-checkout: windows/portable
+
+    - uses: actions/download-artifact@v7
+      with:
+        name: ${{ needs.build.outputs.name }}
+        path: portable
+
+    - name: Start Viking and take screenshots
+      shell: pwsh
+      run: ./windows/portable/smoke-test.ps1 -Folder "portable/${{ needs.build.outputs.name }}" -Out screenshots
+
+    - uses: actions/upload-artifact@v7
+      if: always()
+      with:
+        name: windows-screenshots
+        path: screenshots/
