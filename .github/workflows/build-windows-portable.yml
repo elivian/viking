@@ -92,6 +92,8 @@ jobs:
       run: |
         MINGW=/usr/x86_64-w64-mingw32/sys-root/mingw
         echo "libcurl TLS backends: $(sh $MINGW/bin/curl-config --ssl-backends 2>/dev/null || echo unknown)"
+        zypper -n search -s 'mingw64-*curl*' || true
+        zypper -n search --provides 'mingw64(libcurl-4.dll)' || true
         ls $MINGW/lib/gdk-pixbuf-2.0/*/ 2>/dev/null || echo "No separate gdk-pixbuf loaders"
         ls /usr/share/icons
         rpm -q mingw64-gtk3 mingw64-glib2 mingw64-libcurl4 mingw64-libtiff6 mingw64-libjpeg8 2>&1 || true
@@ -126,7 +128,8 @@ jobs:
         NAME="Viking-$VERSION-portable-win64"
         python3 windows/portable/make-portable.py \
           --mingw /usr/x86_64-w64-mingw32/sys-root/mingw \
-          --source . --dest "dist/$NAME"
+          --source . --dest "dist/$NAME" \
+          --install-cmd "zyp install --force-resolution"
         echo "name=$NAME" >> "$GITHUB_OUTPUT"
 
     - uses: actions/upload-artifact@v7

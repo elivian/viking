@@ -88,6 +88,19 @@ def find_in(folder, name):
     return None
 
 
+INSTALL_CMD = None  # e.g. ['zyp', 'install'], to fetch a missing DLL's package
+
+
+def install_dll(dll):
+    """Ask the package manager for the package that contains this DLL.
+    openSUSE's MinGW packages advertise each DLL as mingw64(<name>)."""
+    if not INSTALL_CMD:
+        return False
+    cap = 'mingw64(%s)' % dll.lower()
+    print('note: %s missing; installing %s' % (dll, cap))
+    return subprocess.run(INSTALL_CMD + [cap]).returncode == 0
+
+
 def copy_with_dlls(programs, mingw_bin, dest):
     """Copy the programs and every DLL they need (recursively) to dest."""
     todo = list(programs)
@@ -102,6 +115,8 @@ def copy_with_dlls(programs, mingw_bin, dest):
         shutil.copy2(src, os.path.join(dest, os.path.basename(src)))
         for dll in imports_of(src):
             found = find_in(mingw_bin, dll)
+            if not found and not is_windows_dll(dll) and install_dll(dll):
+                found = find_in(mingw_bin, dll)
             if found:
                 todo.append(found)
             elif is_windows_dll(dll):
@@ -142,7 +157,12 @@ def main():
     ap.add_argument('--source', required=True, help='Viking source folder (already built)')
     ap.add_argument('--icons', default='/usr/share/icons', help='Folder with the Adwaita theme')
     ap.add_argument('--dest', required=True, help='Portable folder to create')
+    ap.add_argument('--install-cmd', help='Command to install a missing DLL package, '
+                    'e.g. "zypper -n install"; the capability mingw64(<dll>) is appended')
     args = ap.parse_args()
+    global INSTALL_CMD
+    if args.install_cmd:
+        INSTALL_CMD = args.install_cmd.split()
 
     mingw_bin = os.path.join(args.mingw, 'bin')
     src = args.source
