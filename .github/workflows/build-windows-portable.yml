@@ -46,7 +46,7 @@ jobs:
         EOF
         chmod +x /usr/local/bin/zyp
         zyp refresh
-        zyp install --no-recommends git-core
+        zyp install --no-recommends --force-resolution git-core
 
     - uses: actions/checkout@v7
 
@@ -58,16 +58,16 @@ jobs:
     - name: Install build requirements
       run: |
         # Tools that run on Linux during the build
-        zyp install --no-recommends autoconf automake libtool make gcc \
+        zyp install --no-recommends --force-resolution autoconf automake libtool make gcc \
           gettext-tools gtk-doc yelp-tools intltool libxslt-tools \
           glib2-devel glib2-tools pkgconf-pkg-config python3 python3-pip findutils
         # xxd: its own package in newer openSUSE, part of vim before
-        zyp install --no-recommends xxd || zyp install --no-recommends vim
+        zyp install --no-recommends --force-resolution xxd || zyp install --no-recommends --force-resolution vim
         # gtk-update-icon-cache (optional: speeds up icon lookups)
-        zyp install --no-recommends gtk3-tools || echo "No gtk3-tools package"
+        zyp install --no-recommends --force-resolution gtk3-tools || echo "No gtk3-tools package"
         python3 -m pip install --break-system-packages pefile
         # Windows compiler and libraries, as listed in mingw64-viking.spec.in
-        zyp install --no-recommends mingw64-cross-gcc mingw64-cross-binutils \
+        zyp install --no-recommends --force-resolution mingw64-cross-gcc mingw64-cross-binutils \
           mingw64-gettext-tools mingw64-gtk3-devel mingw64-json-glib-devel \
           mingw64-libexpat-devel mingw64-libcurl-devel mingw64-libgexiv2-devel \
           mingw64-libbz2-devel mingw64-file-devel mingw64-sqlite-devel \
@@ -75,8 +75,8 @@ jobs:
           mingw64-libnova-devel mingw64-xz-devel
         # Icon theme for GTK. AdwaitaLegacy holds the full-colour icons that
         # GTK 3 toolbars use; newer Adwaita versions dropped them.
-        zyp install --no-recommends adwaita-icon-theme
-        zyp install --no-recommends adwaita-icon-theme-legacy || echo "No adwaita-icon-theme-legacy package"
+        zyp install --no-recommends --force-resolution adwaita-icon-theme
+        zyp install --no-recommends --force-resolution adwaita-icon-theme-legacy || echo "No adwaita-icon-theme-legacy package"
 
     - name: Show what the libraries offer (for diagnosis)
       run: |
