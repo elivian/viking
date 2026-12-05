@@ -69,16 +69,32 @@ foreach ($t in @(@{tag = 'symbols'; file = 'WaypointSymbols.vik'; wait = 25},
 $maps = Join-Path $Out 'map-cache'
 New-Item -ItemType Directory -Force -Path $maps | Out-Null
 $env:VIKING_MAPS = $maps
-$p = Start-Viking 'map' @()
+$p = Start-Viking 'map' @('--debug')
 Start-Sleep -Seconds 30
 Save-Screenshot 'map.png'
 if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force; Start-Sleep -Seconds 2 }
 $tiles = @(Get-ChildItem -Path $maps -Recurse -File -ErrorAction SilentlyContinue)
 Write-Host "Map tiles downloaded: $($tiles.Count)"
-Write-Host "--- stderr (map), first 40 lines:"
-Get-Content (Join-Path $Out 'map-stderr.txt') -TotalCount 40 -ErrorAction SilentlyContinue
+Write-Host "--- stderr (map), lines about downloads:"
+Get-Content (Join-Path $Out 'map-stderr.txt') -ErrorAction SilentlyContinue |
+  Select-String -Pattern 'curl|download|http|ssl|certif|map' | Select-Object -First 40
 if ($tiles.Count -eq 0) { Write-Host '::warning::No map tiles were downloaded (HTTPS problem, or no map layer at start)' }
 Remove-Item -Recurse -Force $maps -ErrorAction SilentlyContinue
+
+# 4. Print the screenshots into the log as base64 JPEG, so they can be
+#    read from the job log as well as from the artifact.
+$codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
+$params = New-Object System.Drawing.Imaging.EncoderParameters 1
+$params.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality, [long]85)
+foreach ($png in Get-ChildItem -Path $Out -Filter *.png) {
+  $img = [System.Drawing.Image]::FromFile($png.FullName)
+  $jpg = [System.IO.Path]::ChangeExtension($png.FullName, '.jpg')
+  $img.Save($jpg, $codec, $params); $img.Dispose()
+  $b64 = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($jpg), 'InsertLineBreaks')
+  Write-Host "===BEGIN $([System.IO.Path]::GetFileName($jpg))==="
+  Write-Host $b64
+  Write-Host "===END==="
+}
 
 if ($failed) { exit 1 }
 Write-Host 'Smoke test passed.'
