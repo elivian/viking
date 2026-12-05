@@ -140,6 +140,8 @@ jobs:
         }' "$SPEC"
         sed -i -E 's/^(Release:[[:space:]]*.*)$/\1.vikfix/' "$SPEC"
         grep -n -E '^Release|^%(auto)?setup|clipboard-queue' "$SPEC"
+        # GTK's build runs test programs with Wine, which refuses a HOME owned by another user
+        export HOME=/root WINEPREFIX=/root/.wine-gtk
         time rpmbuild -bb --nocheck --define "_smp_mflags -j$(nproc)" "$SPEC" > /tmp/gtk-build.log 2>&1 || { tail -80 /tmp/gtk-build.log; exit 1; }
         grep -n 'clipboard-queue\|patching file' /tmp/gtk-build.log
         find "$TOP/RPMS" -name '*.rpm' | tee /tmp/gtk-rpms.txt
