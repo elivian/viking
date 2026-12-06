@@ -99,10 +99,16 @@ $env:HOME = Join-Path $Out 'kit-home'
 New-Item -ItemType Directory -Force -Path (Join-Path $env:HOME '.viking') | Out-Null
 $shell = New-Object -ComObject WScript.Shell
 $vik = Join-Path $check 'test-files\test-tracks.vik'
-$bat = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', "`"$(Join-Path $check 'RUN-DEBUG.bat')`" `"$vik`"") -PassThru -WorkingDirectory $check
+$bat = Start-Process -FilePath (Join-Path $check 'RUN-DEBUG.bat') -ArgumentList "`"$vik`"" -PassThru -WorkingDirectory $check
 $p = $null
 for ($i = 0; $i -lt 60 -and -not $p; $i++) { Start-Sleep -Milliseconds 500; $p = Get-Process -Name 'viking-debug' -ErrorAction SilentlyContinue | Select-Object -First 1 }
-if (-not $p) { Write-Host '::error::the debug kit did not start viking-debug.exe'; exit 1 }
+if (-not $p) {
+  Write-Host '::error::the debug kit did not start viking-debug.exe'
+  Get-Process | Where-Object { $_.Name -match 'catchsegv|viking|cmd' } | Format-Table Name, Id | Out-String | Write-Host
+  Write-Host '--- crash-report.txt:'
+  Get-Content (Join-Path $check 'crash-report.txt') -ErrorAction SilentlyContinue | Select-Object -First 40
+  exit 1
+}
 Start-Sleep -Seconds 12
 $p.Refresh()
 for ($i = 0; $i -lt 20 -and $p.MainWindowHandle -eq 0; $i++) { Start-Sleep -Milliseconds 500; $p.Refresh() }
