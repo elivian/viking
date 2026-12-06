@@ -277,3 +277,16 @@ jobs:
       with:
         name: windows-screenshots
         path: screenshots/
+
+    - name: Make and check the debug kit
+      if: always()
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: ./windows/portable/debug-kit.ps1 -Folder "portable/${{ needs.build.outputs.name }}" -Out kit
+
+    - uses: actions/upload-artifact@v7
+      if: always()
+      with:
+        name: Viking-debug-kit
+        path: kit/Viking-debug-kit/
