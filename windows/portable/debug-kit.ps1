@@ -28,7 +28,9 @@ Remove-Item -Recurse -Force (Join-Path $kit 'symbols') -ErrorAction SilentlyCont
 $headers = @{}
 if ($env:GH_TOKEN) { $headers['Authorization'] = "Bearer $env:GH_TOKEN" }
 $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/jrfonseca/drmingw/releases/latest' -Headers $headers
-$asset = $rel.assets | Where-Object { $_.name -match 'win64.*\.7z$' } | Select-Object -First 1
+# x64 build only (the release also has win64-arm and win32 builds)
+$asset = $rel.assets | Where-Object { $_.name -match '-(win64|x64|x86_64)\.7z$' } | Select-Object -First 1
+if (-not $asset) { $rel.assets | ForEach-Object { Write-Host "  asset: $($_.name)" }; throw 'no x64 Dr. Mingw build found' }
 Write-Host "Dr. Mingw: $($rel.tag_name) $($asset.name)"
 $archive = Join-Path $Out 'drmingw.7z'
 Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $archive
