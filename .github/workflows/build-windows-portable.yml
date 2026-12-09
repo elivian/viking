@@ -109,6 +109,9 @@ jobs:
         mkdir -p /tmp/official-dlls
         7z l /tmp/viking-official.exe | grep -iE '\.dll' | head -80
         7z e -o/tmp/official-dlls /tmp/viking-official.exe libintl-8.dll -r
+        # The user manual for the installer (making it needs dblatex/TeX)
+        mkdir -p /tmp/official-doc
+        7z e -o/tmp/official-doc /tmp/viking-official.exe viking.pdf -r || echo "no viking.pdf in the official installer"
         ls -la /tmp/official-dlls
 
     - name: Rebuild GTK 3 with the clipboard queue fix
@@ -211,6 +214,34 @@ jobs:
           --extra-dlls /tmp/official-dlls
         echo "name=$NAME" >> "$GITHUB_OUTPUT"
 
+    - name: Make the installer
+      # The official NSIS script, unchanged: it replaces an installed official
+      # Viking 1.11 (same name, folder and registry keys).
+      run: |
+        zyp install --no-recommends --force-resolution mingw64-cross-nsis \
+          || zyp install --no-recommends --force-resolution mingw32-cross-nsis \
+          || zyp install --no-recommends --force-resolution nsis
+        command -v makensis
+        BIN="$PWD/installer-bin"
+        rm -rf "$BIN" && cp -a "dist/${{ steps.package.outputs.name }}" "$BIN"
+        rm -rf "$BIN/test-files"
+        cp README "$BIN/README.txt"
+        cp windows/portable/CHANGES-custom.txt "$BIN/"
+        cp windows/installer/pixmaps/viking_icon.ico "$BIN/"
+        cp /tmp/official-doc/viking.pdf "$BIN/" 2>/dev/null || echo "installer without user manual"
+        cd windows/installer
+        makensis -V3 -DBINARIES="$BIN" -X"SetCompressor lzma" viking-installer.nsi
+        mkdir -p "$GITHUB_WORKSPACE/installer-out"
+        VER=$(sed -n 's/^!define VIKING_VERSION *"\(.*\)"/\1/p' viking-installer.nsi)
+        mv viking-*.exe "$GITHUB_WORKSPACE/installer-out/viking-win64-$VER-custom.exe"
+        ls -la "$GITHUB_WORKSPACE/installer-out"
+        sha256sum "$GITHUB_WORKSPACE/installer-out/"*.exe
+
+    - uses: actions/upload-artifact@v7
+      with:
+        name: Viking-installer
+        path: installer-out/
+
     - uses: actions/upload-artifact@v7
       with:
         name: ${{ steps.package.outputs.name }}
@@ -277,6 +308,34 @@ jobs:
       with:
         name: windows-screenshots
         path: screenshots/
+
+    - uses: actions/download-artifact@v7
+      with:
+        name: Viking-installer
+        path: installer
+
+    - name: Install, start and uninstall with the installer
+      shell: pwsh
+      run: |
+        $setup = Get-ChildItem installer/*.exe | Select-Object -First 1
+        Write-Host "Installer: $($setup.Name) ($([math]::Round($setup.Length / 1MB, 1)) MB)"
+        $p = Start-Process $setup.FullName -ArgumentList '/S' -Wait -PassThru
+        Write-Host "Installer exit code: $($p.ExitCode)"
+        $dir = Join-Path $env:ProgramFiles 'Viking'
+        $vik = Join-Path $dir 'viking.exe'
+        if (-not (Test-Path $vik)) { throw "viking.exe not installed in $dir" }
+        $files = @(Get-ChildItem $dir -Recurse -File)
+        Write-Host "Installed: $($files.Count) files, $([math]::Round(($files | Measure-Object Length -Sum).Sum / 1MB)) MB in $dir"
+        Get-ChildItem $dir -File -Filter *.txt | ForEach-Object { Write-Host "  $($_.Name)" }
+        Get-ItemProperty 'HKLM:\SOFTWARE\viking' | Select-Object '(default)', Version | Format-List | Out-String | Write-Host
+        Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\viking' | Select-Object DisplayName, DisplayVersion | Format-List | Out-String | Write-Host
+        $v = Start-Process $vik -ArgumentList '--version' -Wait -PassThru -RedirectStandardOutput ver.txt
+        Write-Host "Installed viking.exe --version: exit $($v.ExitCode): $(Get-Content ver.txt)"
+        if ($v.ExitCode -ne 0) { throw 'the installed viking.exe does not start' }
+        $u = Start-Process (Join-Path $dir 'viking-uninst.exe') -ArgumentList '/S', "_?=$dir" -Wait -PassThru
+        Write-Host "Uninstaller exit code: $($u.ExitCode)"
+        if (Test-Path $vik) { throw 'viking.exe still there after uninstalling' }
+        Write-Host 'Install / start / uninstall: OK'
 
     - name: Make and check the debug kit
       if: always()

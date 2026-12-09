@@ -1,0 +1,16 @@
+Viking 1.11 - custom Windows build
+==================================
+
+This installer replaces the official Viking 1.11 (same name, folder and
+registry entries). Differences from the official build:
+
+- Waypoint names: new waypoints continue after "999" with "1000".
+- Waypoint symbols: large symbols look as in Viking 1.10 (small image, stretched).
+- Clipboard: a memory error in Viking's check of the clipboard is fixed
+  (src/clipboard.c, a_clipboard_type).
+- GTK 3.24.34 is patched: its Windows clipboard code could release an
+  uninitialised pointer and crash Viking (gdk/win32/gdkselection-win32.c).
+- HTTPS certificate checks are on for map downloads.
+- No geotagging of images (the needed gexiv2 version is not available).
+
+Source: https://github.com/elivian/viking (branch windows-build-clipboard-fix)
