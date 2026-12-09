@@ -328,8 +328,12 @@ jobs:
         $files = @(Get-ChildItem $dir -Recurse -File)
         Write-Host "Installed: $($files.Count) files, $([math]::Round(($files | Measure-Object Length -Sum).Sum / 1MB)) MB in $dir"
         Get-ChildItem $dir -File -Filter *.txt | ForEach-Object { Write-Host "  $($_.Name)" }
-        Get-ItemProperty 'HKLM:\SOFTWARE\viking' | Select-Object '(default)', Version | Format-List | Out-String | Write-Host
-        Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\viking' | Select-Object DisplayName, DisplayVersion | Format-List | Out-String | Write-Host
+        # NSIS installers are 32-bit, so their keys go under WOW6432Node (as for the official installer)
+        foreach ($k in 'HKLM:\SOFTWARE\WOW6432Node\viking', 'HKLM:\SOFTWARE\viking',
+                       'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\viking',
+                       'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\viking') {
+          if (Test-Path $k) { Write-Host "$k"; Get-ItemProperty $k | Select-Object '(default)', Version, DisplayName, DisplayVersion | Format-List | Out-String | Write-Host }
+        }
         $v = Start-Process $vik -ArgumentList '--version' -Wait -PassThru -RedirectStandardOutput ver.txt
         Write-Host "Installed viking.exe --version: exit $($v.ExitCode): $(Get-Content ver.txt)"
         if ($v.ExitCode -ne 0) { throw 'the installed viking.exe does not start' }
