@@ -7,6 +7,25 @@ push to `windows-build`, except pushes that only change `.md` files (it can
 also be started by hand: "Run workflow" on the Actions page). The branch starts from upstream master at `c7a0af6a`
 (25 Nov 2026).
 
+## Branches: read this first
+
+There is **more recent work on another branch**. This branch (`windows-build`)
+is kept as it is on purpose; the user wants the newer work **separate**
+(do not merge it here, and do not open pull requests, unless the user asks).
+
+| Branch | What it is |
+|---|---|
+| `master` | Upstream Viking at `c7a0af6a`, unchanged. No `CLAUDE.md`. |
+| `windows-build` | **This branch.** Portable Windows build with the 999 fix and the 1.10 waypoint symbols. Described below. |
+| `windows-build-clipboard-fix` | **The current, most complete branch** (Dec 2026): everything here, plus a Viking clipboard fix (`src/clipboard.c`), a patched GTK 3.24.34 (Windows clipboard crash), an **installer** that replaces the official Viking 1.11, and a debug kit for backtraces. Its `CLAUDE.md` is the full hand-over: state, the user's decisions, what was proven, and an **open, unexplained right-click crash** on the user's PC. |
+| `claude/vigilant-goldberg-g328k4` | `master` + only the Viking clipboard fix (`e805064`), for a possible upstream pull request. |
+
+**If the user's request is about crashes, the clipboard, the installer, or
+continuing earlier work: switch to `windows-build-clipboard-fix` and read its
+`CLAUDE.md`** (`git fetch origin windows-build-clipboard-fix && git checkout
+windows-build-clipboard-fix`). Its latest full run:
+<https://github.com/elivian/viking/actions/runs/48317946403>.
+
 ## Current state
 
 Last successful run: <https://github.com/elivian/viking/actions/runs/47560736249>.
