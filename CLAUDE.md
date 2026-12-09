@@ -50,6 +50,23 @@ gdb. Run 47570406167: original GTK crashed on the first right-click
 fix, did not crash. The build also uploads `viking-debug-exe` (unstripped exes,
 GTK/GLib `.debug` files, the original `libgdk-3-0.dll`) for these tests.
 
+**Still open:** the user's PC still crashed on right-clicking Tracks with both
+fixes and an empty clipboard, but **never under the debug kit** (Dr. Mingw's
+`catchsegv`, artifact `Viking-debug-kit`, started by `RUN-DEBUG.bat`). A crash
+that disappears under a debugger points to memory corruption or timing; the
+cause is not known yet.
+
+**Installer** (Dec 2026): the workflow runs the official, unchanged
+`windows/installer/viking-installer.nsi` on the portable folder (plus `README`,
+`CHANGES-custom.txt`, `viking_icon.ico`, and `viking.pdf` taken from the official
+installer). `makensis` comes from `mingw32-cross-nsis` in openSUSE's
+`windows:mingw:win32` repository. It **replaces** an installed official Viking
+1.11 (same name, folder, registry keys; the user chose this). The Windows job
+installs it silently, runs the installed `viking.exe --version` and uninstalls
+it. NSIS installers are 32-bit, so registry keys are under `WOW6432Node`.
+Artifact: `Viking-installer` (`viking-win64-1.11.0.0-custom.exe`, about 21 MB).
+Run 48317946403 passed.
+
 ## The changes and files
 
 | Commit / file | What it is |
