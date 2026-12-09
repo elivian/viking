@@ -218,9 +218,10 @@ jobs:
       # The official NSIS script, unchanged: it replaces an installed official
       # Viking 1.11 (same name, folder and registry keys).
       run: |
-        zyp install --no-recommends --force-resolution mingw64-cross-nsis \
-          || zyp install --no-recommends --force-resolution mingw32-cross-nsis \
-          || zyp install --no-recommends --force-resolution nsis
+        # NSIS (makensis) is in openSUSE's 32-bit MinGW repository, as for the official build
+        zypper -n addrepo -f https://download.opensuse.org/repositories/windows:/mingw:/win32/openSUSE_Tumbleweed/ windows-mingw-win32 || true
+        zyp refresh
+        zyp install --no-recommends --force-resolution mingw32-cross-nsis
         command -v makensis
         BIN="$PWD/installer-bin"
         rm -rf "$BIN" && cp -a "dist/${{ steps.package.outputs.name }}" "$BIN"
