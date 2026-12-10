@@ -34,10 +34,13 @@ read it fully before changing anything.
 
 ## Current state (10 Dec 2026)
 
-10 Dec 2026: the second GTK fix (`gtk3-win32-selection-struct.patch`) was
-pushed; its run is the newest "Windows portable build" run of this branch.
-The run before it, <https://github.com/elivian/viking/actions/runs/48317946403>,
-passed all jobs. Artifacts (download on the run page, logged in to GitHub):
+Last full run: <https://github.com/elivian/viking/actions/runs/48527827513>
+(10 Dec 2026, commit `8a1eee6`, with the second GTK fix): all jobs passed.
+Struct check: `size 192, sel_prop_table at byte 24`. Folder menu test:
+`viking-origgtk` crashed (queue bug, `g_object_unref (0xbaadf00d…)`), `viking-nofix`
+and `viking-debug` did not. Warning only: the debug kit's self-check did not
+crash (see the Windows job notes). Artifacts (download on the run page,
+logged in to GitHub):
 
 | Artifact | What it is | For whom |
 |---|---|---|
@@ -346,6 +349,12 @@ Points to know:
   breaks on quoting; start the `.bat` directly with `Start-Process`.
 - Dr. Mingw release assets include `win64-arm`; the kit picks the x64 one
   (`-win64.7z`).
+- The debug kit's **self-check is unreliable**: it found the expected
+  `g_object_unref` crash in run 48317946403, but not in 47682101739 or
+  48527827513 (there `crash-report.txt` only held waiting threads, written when
+  the check stops Viking). It only warns. The cause (UI timing, missed click,
+  or luck) was not investigated. The kit itself did catch the user's crash on
+  10 Dec 2026.
 
 ## Working on this from a Claude session
 
