@@ -8,8 +8,12 @@ registry entries). Differences from the official build:
 - Waypoint symbols: large symbols look as in Viking 1.10 (small image, stretched).
 - Clipboard: a memory error in Viking's check of the clipboard is fixed
   (src/clipboard.c, a_clipboard_type).
-- GTK 3.24.34 is patched: its Windows clipboard code could release an
-  uninitialised pointer and crash Viking (gdk/win32/gdkselection-win32.c).
+- GTK 3.24.34 is patched with two fixes from later GTK 3.24 versions. Its
+  Windows clipboard code could crash Viking at random:
+  - it could release an uninitialised pointer
+    (gdk/win32/gdkselection-win32.c, queue_open_clipboard);
+  - a wrongly declared struct let GLib change the address of a clipboard
+    table at startup (gdk/win32/gdkselection-win32.h, GdkWin32Selection).
 - HTTPS certificate checks are on for map downloads.
 - No geotagging of images (the needed gexiv2 version is not available).
 

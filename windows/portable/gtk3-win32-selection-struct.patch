@@ -1,0 +1,11 @@
+--- a/gdk/win32/gdkselection-win32.h
++++ b/gdk/win32/gdkselection-win32.h
+@@ -129,7 +129,7 @@
+  */
+ struct _GdkWin32Selection
+ {
+-  GObject *parent_instance;
++  GObject parent_instance;
+   GHashTable *sel_prop_table;
+   GdkSelProp *dropfiles_prop;
+   /* We store the owner of each selection in this table. Obviously, this only

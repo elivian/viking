@@ -19,8 +19,9 @@ read it fully before changing anything.
   branch first (`git fetch origin windows-build-clipboard-fix`).
 - **Push only with the user's OK** to branches other than the one the session
   was given. This branch builds on every push that changes more than `.md` files.
-- **Open problem:** a right-click crash on the user's PC is still unexplained;
-  see [Open problem](#open-problem-right-click-crash-on-the-users-pc).
+- **Right-click crash on the user's PC:** a likely cause was found on
+  10 Dec 2026 (a second GTK bug, now patched). Waiting for the user's test; see
+  [Right-click crash on the user's PC](#right-click-crash-on-the-users-pc).
 
 ## Branches
 
@@ -28,13 +29,15 @@ read it fully before changing anything.
 |---|---|---|
 | `master` | Upstream Viking at `c7a0af6a` (25 Nov 2026), unchanged. | No `CLAUDE.md`. |
 | `windows-build` | Portable Windows build: 999 fix + 1.10 waypoint symbols. | Last run 47560736249. Unchanged by the clipboard work except docs. |
-| `windows-build-clipboard-fix` | **This branch.** `windows-build` + clipboard fixes + patched GTK + installer + debug kit. | **Current.** Last full run 48317946403 passed. |
+| `windows-build-clipboard-fix` | **This branch.** `windows-build` + clipboard fixes + patched GTK + installer + debug kit. | **Current.** See [Current state](#current-state-10-dec-2026). |
 | `claude/vigilant-goldberg-g328k4` | `master` + only the Viking clipboard fix (`e805064`). Made for a possible upstream pull request. | Not used further. |
 
-## Current state (9 Dec 2026)
+## Current state (10 Dec 2026)
 
-Last full run: <https://github.com/elivian/viking/actions/runs/48317946403>
-(all jobs passed). Its artifacts (download on the run page, logged in to GitHub):
+10 Dec 2026: the second GTK fix (`gtk3-win32-selection-struct.patch`) was
+pushed; its run is the newest "Windows portable build" run of this branch.
+The run before it, <https://github.com/elivian/viking/actions/runs/48317946403>,
+passed all jobs. Artifacts (download on the run page, logged in to GitHub):
 
 | Artifact | What it is | For whom |
 |---|---|---|
@@ -50,7 +53,7 @@ which the installer puts into `C:\Program Files\Viking`):
 1. **999 fix**: new waypoints continue after "999" with "1000".
 2. **1.10 waypoint symbols**: large symbols look as in Viking 1.10.
 3. **Viking clipboard fix** in `src/clipboard.c`.
-4. **Patched GTK 3.24.34** (Windows clipboard queue fix).
+4. **Patched GTK 3.24.34**: two Windows clipboard fixes (queue, selection struct).
 5. HTTPS certificate checks on; no geotagging (see the build section).
 
 Shown on GitHub's Windows machine (Windows Server 2025): every DLL loads; the
@@ -78,7 +81,7 @@ Symptom reported by the user: in a TrackWaypoint layer, right-clicking the
 a message. Also "random" crashes, especially with large files with many
 waypoints. Also in upstream master.
 
-Two real bugs were found and fixed:
+Three real bugs were found and fixed:
 
 1. **Viking bug** (`src/clipboard.c`, `a_clipboard_type()`, commit `019139a`;
    same change as `e805064` on `claude/vigilant-goldberg-g328k4`). It passed a
@@ -106,10 +109,50 @@ the Viking fix, opened the menu 8 times without crashing. `0xbaadf00d` is the
 fill value of Windows' debug heap (under a debugger); without a debugger the
 garbage is random, so the crash is random.
 
-The user confirmed once that emptying the clipboard stopped the crash, but
-later said that was probably incidental (see the open problem).
+3. **Second GTK bug** in 3.24.34 (found 10 Dec 2026), in
+   `gdk/win32/gdkselection-win32.h`: `struct _GdkWin32Selection` starts with
+   `GObject *parent_instance;` (a *pointer*, 8 bytes) instead of
+   `GObject parent_instance;` (24 bytes), but the type is a real GObject
+   (`G_DEFINE_TYPE (…, G_TYPE_OBJECT)`, made with `g_object_new`). So GTK's
+   fields overlap GObject's header: `sel_prop_table` (bytes 8–15) lies on
+   `ref_count` (8–11) and, since **GLib 2.74**, on GObject's hidden
+   `optional_flags` (12–15, 64-bit only; see `GObjectReal` in `gobject.c`).
+   Order in `g_object_new`: `g_object_init` sets `OPTIONAL_FLAG_IN_CONSTRUCTION`
+   (bit 0 of byte 12) → `gdk_win32_selection_init` stores the hash table's
+   address in bytes 8–15 → `g_object_new_internal` calls
+   `unset_object_in_construction`, an atomic AND that **clears bit 32 of
+   `sel_prop_table`**. If that bit was 1 (it depends on where Windows puts the
+   heap, which changes per start), the address is now 4 GiB off, and the first
+   `selection_property_store()` crashes. That runs when GTK answers a TARGETS
+   request and the clipboard has at least one format
+   (`convert_clipboard_selection_to_targets_target`); with an empty clipboard it
+   is skipped. GTK 3.24.35 changed exactly this line (compared on GitHub's
+   GNOME/gtk mirror; the `.c` file is identical between 3.24.34 and 3.24.35).
+   Patch: `windows/portable/gtk3-win32-selection-struct.patch`.
 
-## Open problem: right-click crash on the user's PC
+   Evidence: the user's `crash-report.txt` from the debug kit (10 Dec 2026, with
+   the queue-patched GTK; the GTK frames point to our rebuild's
+   `/usr/src/packages/BUILD/…`): access violation in `g_hash_table_lookup+0x22`
+   (`ghash.c:424`, `hash_table->hash_func`) ← `selection_property_store`
+   (`gdkselection-win32.c:724`) ← `open_clipboard_timeout` (`:1688`, inlined
+   `convert_clipboard_selection_to_targets_target`) ← `gdk_selection_convert` ←
+   `gtk_clipboard_wait_for_targets` ← `a_clipboard_type` (`clipboard.c:485`) ←
+   `trw_layer_sublayer_add_menu_items` ← `layers_popup` ←
+   `layers_button_press_cb`. Read address `0x14A5EE1DCD8` = table + `0x38`
+   (offset of `hash_func` in `GHashTable`), so the table pointer was
+   `0x14A5EE1DCA0`; other heap addresses in the report are `0x14B5EE1…` /
+   `0x14B5EE2…`, i.e. the same with bit 32 set. The user also noticed that it
+   matters what is on the clipboard.
+
+The user confirmed once that emptying the clipboard stopped the crash, but
+later said that was probably incidental (see below).
+
+## Right-click crash on the user's PC
+
+**Status (10 Dec 2026): likely explained by the third bug above; the fix is
+built, the user has not tested it yet.** Ask the user how it went. Still not
+explained: one report of a crash with an empty clipboard (maybe the clipboard
+was not fully empty, or another cause). The history:
 
 - With **both fixes** (portable zip of run 47570406167, artifact digest
   `sha256:f3b2969a…`), the user's PC **still crashed** on right-clicking Tracks,
@@ -122,10 +165,11 @@ later said that was probably incidental (see the open problem).
   Windows 10 vs Server 2025, real user data (large files, many waypoints),
   other running programs, display scaling, a real mouse.
 - The user decided to move on (installer) and see whether the crash comes back
-  with the installed build. **Ask the user** whether it still happens before
-  working on it.
+  with the installed build. It did; on 10 Dec 2026 the debug kit caught it
+  (third bug above). Earlier tries under the debugger and on GitHub were
+  probably lucky with heap addresses (bit 32 of the table's address = 0).
 
-Ideas if it comes back (not tried yet):
+Ideas if a crash still happens (not tried yet):
 
 - **Windows Error Reporting dump**: set
   `HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\viking.exe`
@@ -160,7 +204,8 @@ On top of upstream `master` (`c7a0af6a`):
 | `windows/portable/make-portable.py` | Gathers `viking.exe` and everything it needs into the portable folder. |
 | `windows/portable/smoke-test.ps1` | The Windows test (see below). |
 | `windows/portable/debug-kit.ps1` | Builds and checks the debug kit. |
-| `windows/portable/gtk3-win32-clipboard-queue.patch` | The two-line GTK fix. |
+| `windows/portable/gtk3-win32-clipboard-queue.patch` | GTK fix 1: the two-line queue fix. |
+| `windows/portable/gtk3-win32-selection-struct.patch` | GTK fix 2: the one-line struct fix (from GTK 3.24.35). |
 | `windows/portable/undo-clipboard-fix.patch` | Reverses the Viking clipboard fix, to build `viking-nofix.exe` for comparison. If `src/clipboard.c` changes, regenerate it or the build fails. |
 | `windows/portable/CHANGES-custom.txt` | List of differences, for the user; goes into the installer. |
 | `windows/portable/README-portable.txt` | README inside the portable zip. |
@@ -210,17 +255,22 @@ Workarounds, each explained in the workflow as well:
   `af255a8fb4f13f547dd249d84575600109dc3fa8a88b385ad1db39181b928285`) via
   `--extra-dlls`. The same download also provides `viking.pdf` (user manual) for
   the installer.
-- **GTK rebuild** (step "Rebuild GTK 3 with the clipboard queue fix", about 4
-  minutes): `zypper source-install mingw64-gtk3`, then a `patch -p1 --fuzz=0`
-  line is inserted after `%setup` in the spec, `Release` gets `.vikfix`, and
+- **GTK rebuild** (step "Rebuild GTK 3 with the clipboard fixes", about 4
+  minutes): `zypper source-install mingw64-gtk3`; all
+  `windows/portable/gtk3-*.patch` are joined into `gtk3-vikfix.patch`, a
+  `patch -p1 --fuzz=0` line is inserted after `%setup` in the spec, `Release`
+  gets `.vikfix`, and
   `rpmbuild -bb --nocheck` builds it; the RPMs are installed with
   `rpm -Uvh --force --nodeps`. Two fixes were needed: `HOME=/root` and
   `WINEPREFIX` (meson's sanity check runs Wine, which refuses `/github/home`
   owned by another user), and relaxed GCC 14+ errors plus `-std=gnu17` via
   `--define "_mingw64_cflags …"` (GTK 3.24.34 is from 2022). The original
   `libgdk-3-0.dll` is kept in `debug/orig-gtk/` for the before/after test.
-  Check in the log: `patching file gdk/win32/gdkselection-win32.c` and
-  `…3.24.34-3.223.vikfix…rpm`.
+  Check in the log: `patching file gdk/win32/gdkselection-win32.c`, the same
+  for `.h`, and `…3.24.34-3.223.vikfix…rpm`. Then the **struct check** reads the
+  rebuilt `libgdk-3-0.dll.debug` with `objdump --dwarf=info`: `sel_prop_table`
+  must be at byte 24 (struct size 192); before the fix it is at byte 8 (size
+  176). Log line: `Struct check passed`; a wrong offset fails the job.
 - **Debug symbols**: `mingw64-gtk3-debug` comes from the rebuild,
   `mingw64-glib2-debug` from the repository. The `.dll.debug` files work with
   gdb and Dr. Mingw when they lie next to the DLLs.
@@ -353,9 +403,11 @@ Points to know:
 
 - **Clipboard** (`src/clipboard.c`, `a_clipboard_type()`): use after free, see
   above. A clean upstream commit is `e805064` on `claude/vigilant-goldberg-g328k4`.
-- **GTK 3.24.34** in openSUSE's Windows repository: the clipboard queue bug is
-  fixed in later GTK 3.24; openSUSE's `mingw64-gtk3` could be updated (not
-  Viking's code).
+- **GTK 3.24.34** in openSUSE's Windows repository: both clipboard bugs (queue,
+  selection struct) are fixed in later GTK 3.24; openSUSE's `mingw64-gtk3` could
+  be updated (not Viking's code). The struct bug is harmless with GLib < 2.74,
+  so it showed up only with newer GLib. The official Viking 1.11 installer may
+  have it too (not checked: it depends on its GTK and GLib versions).
 - **Options plus files on Windows.** `src/main.c` parses options with
   `gtk_init_with_args()` (which updates `argc`), then replaces `argv` with
   `g_win32_get_command_line()`, which still contains the options. So

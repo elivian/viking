@@ -114,11 +114,17 @@ jobs:
         7z e -o/tmp/official-doc /tmp/viking-official.exe viking.pdf -r || echo "no viking.pdf in the official installer"
         ls -la /tmp/official-dlls
 
-    - name: Rebuild GTK 3 with the clipboard queue fix
-      # openSUSE's mingw64-gtk3 is 3.24.34. Its Windows clipboard code
-      # (queue_open_clipboard in gdk/win32/gdkselection-win32.c) releases an
-      # uninitialised pointer, which crashes Viking at random after a copy or
-      # a clipboard query. Later GTK 3.24 versions have the same fix.
+    - name: Rebuild GTK 3 with the clipboard fixes
+      # openSUSE's mingw64-gtk3 is 3.24.34. Its Windows clipboard code has two
+      # bugs that crash Viking at random on a copy or a clipboard query; later
+      # GTK 3.24 versions fix both. All windows/portable/gtk3-*.patch are applied:
+      # - gtk3-win32-clipboard-queue.patch: queue_open_clipboard() in
+      #   gdk/win32/gdkselection-win32.c releases an uninitialised pointer.
+      # - gtk3-win32-selection-struct.patch: in gdk/win32/gdkselection-win32.h,
+      #   GdkWin32Selection holds "GObject *parent_instance" (a pointer) instead
+      #   of "GObject parent_instance", so its fields overlap GObject's header.
+      #   GLib 2.74+ keeps flags there and clears one after g_object_new(),
+      #   which clears bit 32 of sel_prop_table (fixed in GTK 3.24.35).
       run: |
         zyp install --no-recommends --force-resolution rpm-build patch
         # Keep openSUSE's original libgdk-3-0.dll, for a before/after test on Windows
@@ -140,22 +146,39 @@ jobs:
         grep -E '^BuildRequires:' "$SPEC" | sed 's/^BuildRequires:[[:space:]]*//' | tr ',' '\n' | sed 's/[[:space:]].*//' | grep -v '^$' | sort -u > /tmp/br.txt
         cat /tmp/br.txt
         zyp install --no-recommends --force-resolution $(cat /tmp/br.txt) || echo "some build requirements failed, trying anyway"
-        # Apply the patch right after the source is unpacked, and mark the release
-        cp "$GITHUB_WORKSPACE/windows/portable/gtk3-win32-clipboard-queue.patch" "$TOP/SOURCES/"
-        sed -i -E '0,/^%(auto)?setup/{/^%(auto)?setup/a patch -p1 --fuzz=0 < %{_sourcedir}/gtk3-win32-clipboard-queue.patch
+        # Apply the patches (joined into one file) right after the source is unpacked, and mark the release
+        ls -la "$GITHUB_WORKSPACE"/windows/portable/gtk3-*.patch
+        cat "$GITHUB_WORKSPACE"/windows/portable/gtk3-*.patch > "$TOP/SOURCES/gtk3-vikfix.patch"
+        sed -i -E '0,/^%(auto)?setup/{/^%(auto)?setup/a patch -p1 --fuzz=0 < %{_sourcedir}/gtk3-vikfix.patch
         }' "$SPEC"
         sed -i -E 's/^(Release:[[:space:]]*.*)$/\1.vikfix/' "$SPEC"
-        grep -n -E '^Release|^%(auto)?setup|clipboard-queue' "$SPEC"
+        grep -n -E '^Release|^%(auto)?setup|gtk3-vikfix' "$SPEC"
         # GTK's build runs test programs with Wine, which refuses a HOME owned by another user
         export HOME=/root WINEPREFIX=/root/.wine-gtk
         # GTK 3.24.34 (2022) predates GCC 14+, which turned some old warnings into errors
         CF="$(rpm --eval '%{_mingw64_cflags}') -std=gnu17 -Wno-error=incompatible-pointer-types -Wno-error=int-conversion -Wno-error=implicit-function-declaration -Wno-error=return-mismatch"
         echo "GTK CFLAGS: $CF"
         time rpmbuild -bb --nocheck --define "_smp_mflags -j$(nproc)" --define "_mingw64_cflags $CF" "$SPEC" > /tmp/gtk-build.log 2>&1 || { tail -80 /tmp/gtk-build.log; exit 1; }
-        grep -n 'clipboard-queue\|patching file' /tmp/gtk-build.log
+        grep -n 'gtk3-vikfix\|patching file' /tmp/gtk-build.log
         find "$TOP/RPMS" -name '*.rpm' | tee /tmp/gtk-rpms.txt
         rpm -Uvh --force --nodeps $(cat /tmp/gtk-rpms.txt)
         rpm -qf /usr/x86_64-w64-mingw32/sys-root/mingw/bin/libgdk-3-0.dll
+        # Check the struct fix in the new DLL's debug information: sel_prop_table
+        # must come after the whole GObject (byte 24 on 64-bit), not at byte 8
+        GDKDBG=$(rpm -qlp $(cat /tmp/gtk-rpms.txt) 2>/dev/null | grep '/libgdk-3-0\.dll\.debug$' | head -1)
+        echo "GDK debug file: ${GDKDBG:-none}"
+        if [ -n "$GDKDBG" ]; then
+          x86_64-w64-mingw32-objdump --dwarf=info "$GDKDBG" > /tmp/gdk-dwarf.txt || echo "objdump failed on $GDKDBG"
+          OFS=$(awk '/DW_TAG_/ {m=0} /DW_AT_name.*: sel_prop_table$/ {m=1} m && /DW_AT_data_member_location/ {print $NF}' /tmp/gdk-dwarf.txt | sort -u | tr '\n' ' ')
+          SIZE=$(awk '/DW_TAG_/ {m=0} /DW_AT_name.*: _GdkWin32Selection$/ {m=1} m && /DW_AT_byte_size/ {print $NF}' /tmp/gdk-dwarf.txt | sort -u | tr '\n' ' ')
+          rm -f /tmp/gdk-dwarf.txt
+          echo "GdkWin32Selection: size ${SIZE:-?}, sel_prop_table at byte ${OFS:-?}"
+          if [ "$OFS" = "24 " ]; then echo "Struct check passed: the GTK struct fix is in the DLL."
+          elif [ -z "$OFS" ]; then echo "::warning::struct check: sel_prop_table not found in the debug information"
+          else echo "::error::struct check: sel_prop_table is at byte $OFS, expected 24 (struct fix missing)"; exit 1; fi
+        else
+          echo "::warning::no libgdk-3-0.dll.debug among the rebuilt RPMs, struct fix not checked"
+        fi
 
     - name: Show what the libraries offer (for diagnosis)
       run: |
